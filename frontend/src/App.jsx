@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import {
-  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BadgeCheck, Banknote,
-  Bell, BriefcaseBusiness, Building2, CheckCircle2, ChevronRight,
-  CircleHelp, CreditCard, Fingerprint, Landmark, LayoutDashboard,
-  LockKeyhole, LogOut, Menu, ShieldCheck, Sparkles, UserRound,
-  Users, Wallet, X
+  ArrowLeftRight, BadgeCheck, Bell, BriefcaseBusiness, Building2,
+  ChevronRight, CircleHelp, CreditCard, Fingerprint, Landmark,
+  LayoutDashboard, LockKeyhole, LogOut, Menu, ShieldCheck, Sparkles,
+  UserRound, Users, Wallet, X, ClipboardList
 } from 'lucide-react'
-import { getProfile, getRoleDashboard, loginRequest, registerRequest } from './api'
+import {
+  changePasswordRequest,
+  getProfile,
+  getRoleDashboard,
+  loginRequest,
+  registerRequest
+} from './api'
+import CustomerManagement from './CustomerManagement'
+import StaffManagement from './StaffManagement'
+import AdminManagement from './AdminManagement'
 
 const roleNames = {
   customer: 'Customer',
@@ -22,7 +30,7 @@ function Brand({ light = false }) {
   </div>
 }
 
-function AuthLayout({ children, mode }) {
+function AuthLayout({ children }) {
   return <main className="auth-shell">
     <section className="auth-visual">
       <div className="visual-top"><Brand light /><span className="secure-label"><ShieldCheck size={14}/> SECURE DIGITAL BANKING</span></div>
@@ -63,28 +71,50 @@ function AuthPage({ onAuthenticated }) {
 
   async function handleSubmit(e) {
     e.preventDefault()
-    setError(''); setSuccess('')
+    setError('')
+    setSuccess('')
+
     if (mode === 'register' && name.trim().length < 2) {
-      setError('Please enter your full name.'); return
+      setError('Please enter your full name.')
+      return
     }
+
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Please enter a valid email address.'); return
+      setError('Please enter a valid email address.')
+      return
     }
+
     if (mode === 'register' && password.length < 8) {
-      setError('Your password must contain at least 8 characters.'); return
+      setError('Your password must contain at least 8 characters.')
+      return
     }
-    if (!password) { setError('Please enter your password.'); return }
+
+    if (!password) {
+      setError('Please enter your password.')
+      return
+    }
 
     setBusy(true)
+
     try {
-      const result = mode === 'login'
-        ? await loginRequest(email.trim(), password)
-        : await registerRequest(name.trim(), email.trim(), password)
-      if (!result.token || !result.user) throw new Error('The server response did not include an authentication session.')
+      if (mode === 'register') {
+        const result = await registerRequest(name.trim(), email.trim(), password)
+        setSuccess(result.message || 'Account created successfully. Please sign in.')
+        setMode('login')
+        setPassword('')
+        setName('')
+        return
+      }
+
+      const result = await loginRequest(email.trim(), password)
+      if (!result.token || !result.user) {
+        throw new Error('The server response did not include an authentication session.')
+      }
+
       localStorage.setItem('banking_token', result.token)
       localStorage.setItem('banking_user', JSON.stringify(result.user))
+
       onAuthenticated(result.user)
-      setSuccess(result.message || 'Authentication successful.')
       navigate('/dashboard')
     } catch (err) {
       setError(err.message || 'Unable to connect. Please try again.')
@@ -93,7 +123,7 @@ function AuthPage({ onAuthenticated }) {
     }
   }
 
-  return <AuthLayout mode={mode}>
+  return <AuthLayout>
     <div className="form-heading">
       <span className="form-kicker">{mode === 'login' ? 'WELCOME BACK' : 'GET STARTED'}</span>
       <h2>{mode === 'login' ? 'Sign in to your account' : 'Create your account'}</h2>
@@ -117,10 +147,14 @@ function AuthPage({ onAuthenticated }) {
   </AuthLayout>
 }
 
-function Dashboard({ user, onLogout }) {
+function Dashboard({ user, onUserUpdate, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [serverMessage, setServerMessage] = useState('Checking your access…')
   const [checking, setChecking] = useState(true)
+  const [activeNav, setActiveNav] = useState('overview')
+  const [showPasswordPanel, setShowPasswordPanel] = useState(false)
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' })
+  const [pwStatus, setPwStatus] = useState({ msg: '', err: '', busy: false })
   const role = user?.role
   const navigate = useNavigate()
 
@@ -132,13 +166,20 @@ function Dashboard({ user, onLogout }) {
         if (!active) return
         if (profile.user) {
           localStorage.setItem('banking_user', JSON.stringify(profile.user))
+          onUserUpdate(profile.user)
         }
-        const result = await getRoleDashboard(role)
+        const verifiedRole = profile.user?.role || role
+        const result = await getRoleDashboard(verifiedRole)
         if (active) setServerMessage(result.message || 'Your role access has been verified.')
       } catch (err) {
         if (active) {
           setServerMessage(err.message)
-          if (err.message.includes('Invalid') || err.message.includes('Authentication') || err.message.includes('expired')) {
+          if (
+            err.message.includes('Invalid') ||
+            err.message.includes('Authentication') ||
+            err.message.includes('expired') ||
+            err.message.includes('deactivated')
+          ) {
             onLogout(); navigate('/')
           }
         }
@@ -148,41 +189,164 @@ function Dashboard({ user, onLogout }) {
     return () => { active = false }
   }, [role])
 
+  async function handleChangePassword(e) {
+    e.preventDefault()
+    setPwStatus({ msg: '', err: '', busy: true })
+    try {
+      const res = await changePasswordRequest(pwForm.currentPassword, pwForm.newPassword)
+      if (res.user) {
+        localStorage.setItem('banking_user', JSON.stringify(res.user))
+        onUserUpdate(res.user)
+      }
+      setPwForm({ currentPassword: '', newPassword: '' })
+      setPwStatus({ msg: res.message || 'Password updated.', err: '', busy: false })
+    } catch (err) {
+      setPwStatus({ msg: '', err: err.message || 'Failed to update password.', busy: false })
+    }
+  }
+
   const roleTitle = roleNames[role] || 'User'
   const iconForRole = role === 'admin' ? <Users/> : role === 'bank_staff' ? <BriefcaseBusiness/> : <Wallet/>
-  const navItems = [
-    { icon: <LayoutDashboard size={18}/>, label: 'Overview', active: true },
-    { icon: <CreditCard size={18}/>, label: 'Accounts', disabled: true },
-    { icon: <ArrowLeftRight size={18}/>, label: 'Transactions', disabled: true },
-    { icon: <UserRound size={18}/>, label: 'My profile', disabled: true }
-  ]
+
+  const navItems = role === 'customer'
+    ? [
+        { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
+        { id: 'profile', icon: <UserRound size={18}/>, label: 'My Profile' },
+        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'My Accounts' },
+        { id: 'transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' }
+      ]
+    : role === 'bank_staff'
+    ? [
+        { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
+        { id: 'customers', icon: <Users size={18}/>, label: 'Customers & KYC' },
+        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' }
+      ]
+    : [
+        { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
+        { id: 'users', icon: <Users size={18}/>, label: 'Staff & Users' },
+        { id: 'audit', icon: <ClipboardList size={18}/>, label: 'Audit Logs' },
+        { id: 'customers', icon: <UserRound size={18}/>, label: 'Customers & KYC' },
+        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' }
+      ]
 
   return <div className="app-shell">
     <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
-      <div className="side-brand-row"><Brand/><button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)}><X/></button></div>
+      <div className="side-brand-row"><Brand/><button type="button" className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)}><X/></button></div>
       <div className="workspace-label">WORKSPACE</div>
-      <nav className="side-nav">{navItems.map(item => <button key={item.label} className={`nav-item ${item.active ? 'selected' : ''}`} disabled={item.disabled}><span>{item.icon}</span>{item.label}{item.disabled && <small>SOON</small>}</button>)}</nav>
+      <nav className="side-nav">
+        {navItems.map(item => (
+          <button
+            type="button"
+            key={item.id}
+            className={`nav-item ${activeNav === item.id ? 'selected' : ''}`}
+            onClick={() => {
+              setActiveNav(item.id)
+              setSidebarOpen(false)
+            }}
+          >
+            <span>{item.icon}</span>{item.label}
+          </button>
+        ))}
+      </nav>
       <div className="sidebar-bottom">
-        <div className="help-card"><CircleHelp size={19}/><strong>Need a hand?</strong><p>Our support team is here to help.</p><span>Support centre <ChevronRight size={13}/></span></div>
-        <div className="side-user"><div className="avatar">{(user?.name || 'U').slice(0,1).toUpperCase()}</div><div className="user-meta"><strong>{user?.name || 'Bank user'}</strong><span>{roleTitle}</span></div><button className="icon-btn logout-icon" title="Sign out" onClick={onLogout}><LogOut size={17}/></button></div>
+        <div className="help-card"><CircleHelp size={19}/><strong>Security Settings</strong><p>Update your login password anytime.</p><span className="link-action" onClick={() => setShowPasswordPanel(v => !v)}>{showPasswordPanel ? 'Hide password form' : 'Change password'} <ChevronRight size={13}/></span></div>
+        <div className="side-user"><div className="avatar">{(user?.name || 'U').slice(0,1).toUpperCase()}</div><div className="user-meta"><strong>{user?.name || 'Bank user'}</strong><span>{roleTitle}</span></div><button type="button" className="icon-btn logout-icon" title="Sign out" onClick={onLogout}><LogOut size={17}/></button></div>
       </div>
     </aside>
-    {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"/>}
+    {sidebarOpen && <button type="button" className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"/>}
     <main className="main-area">
-      <header className="topbar"><button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)}><Menu/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>Overview</strong></div><div className="topbar-right"><span className="secure-pill"><span/> Secure session</span><button className="icon-btn notification-btn" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">{(user?.name || 'U').slice(0,1).toUpperCase()}</div></div></header>
+      <header className="topbar"><button type="button" className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)}><Menu/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{navItems.find(n => n.id === activeNav)?.label || 'Overview'}</strong></div><div className="topbar-right"><span className="secure-pill"><span/> Secure session</span><button type="button" className="icon-btn notification-btn" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">{(user?.name || 'U').slice(0,1).toUpperCase()}</div></div></header>
       <div className="dashboard-content">
         <div className="welcome-row"><div><span className="form-kicker">YOUR NORTHSTAR SPACE</span><h1>Good to see you, {user?.name?.split(' ')[0] || 'there'}.</h1><p>Here’s your secure {roleTitle.toLowerCase()} workspace.</p></div><div className="date-chip"><span className="date-dot"/>{new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div></div>
         <section className="access-banner"><div className="access-icon">{iconForRole}</div><div className="access-copy"><span>ROLE-BASED ACCESS</span><h3>{roleTitle} workspace</h3><p>{checking ? 'Verifying your permissions with the server…' : serverMessage}</p></div><div className="verified"><BadgeCheck size={17}/>{checking ? 'Verifying' : 'Access checked'}</div></section>
-        <div className="section-title"><div><h2>Your workspace</h2><p>Tools and services available for your account.</p></div><span className="phase-label">FOUNDATION · PHASE 1</span></div>
+
+        {user?.mustChangePassword && (
+          <div className="alert error" style={{ marginTop: 18 }}>
+            Your account uses a temporary password. Please update your password below.
+          </div>
+        )}
+
+        {(showPasswordPanel || user?.mustChangePassword) && (
+          <form className="customer-management" onSubmit={handleChangePassword}>
+            <div className="management-panel-heading">
+              <div>
+                <h3>Change Password</h3>
+                <p>Choose a strong password of at least 8 characters.</p>
+              </div>
+              {!user?.mustChangePassword && (
+                <button type="button" className="secondary-btn" onClick={() => setShowPasswordPanel(false)}>Close</button>
+              )}
+            </div>
+            {pwStatus.msg && <div className="alert success">{pwStatus.msg}</div>}
+            {pwStatus.err && <div className="alert error">{pwStatus.err}</div>}
+            <div className="management-grid">
+              <label>
+                Current Password
+                <input
+                  type="password"
+                  value={pwForm.currentPassword}
+                  onChange={e => setPwForm({ ...pwForm, currentPassword: e.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                New Password
+                <input
+                  type="password"
+                  minLength={8}
+                  value={pwForm.newPassword}
+                  onChange={e => setPwForm({ ...pwForm, newPassword: e.target.value })}
+                  required
+                />
+              </label>
+            </div>
+            <button type="submit" className="primary-btn" disabled={pwStatus.busy}>
+              {pwStatus.busy ? 'Updating...' : 'Update Password'}
+            </button>
+          </form>
+        )}
+
+        <div className="section-title"><div><h2>Your workspace</h2><p>Tools and services available for your account.</p></div><span className="phase-label">ROLE VERIFIED · ACTIVE</span></div>
         <div className="feature-grid">
           <FeatureCard icon={<Fingerprint/>} title="Secure access" text="Your session is authenticated using the bank's JWT security service." tag="ACTIVE"/>
           <FeatureCard icon={<UserRound/>} title="Account identity" text="Your profile and assigned role are retrieved from the banking backend." tag="ACTIVE"/>
-          <FeatureCard icon={<Building2/>} title="Banking services" text="Account, payments and transaction modules can be connected in the next phase." tag="COMING NEXT"/>
+          <FeatureCard icon={<Building2/>} title="Banking services" text="Customer profile, KYC, bank accounts, balances and transactions are live." tag="ACTIVE"/>
         </div>
         <div className="bottom-grid">
           <div className="info-panel"><div className="panel-icon"><ShieldCheck/></div><div><h3>Your access is protected</h3><p>Role permissions are checked by the server. This page does not grant additional privileges to your account.</p></div></div>
           <div className="account-panel"><span className="panel-overline">SIGNED IN AS</span><strong>{user?.email}</strong><span className="role-chip">{roleTitle}</span></div>
         </div>
+
+        {role === 'customer' && (
+          <CustomerManagement
+            user={user}
+            forcedTab={activeNav === 'overview' ? undefined : activeNav}
+            onUserUpdate={onUserUpdate}
+          />
+        )}
+
+        {role === 'bank_staff' && (
+          <StaffManagement
+            forcedTab={activeNav === 'overview' ? undefined : activeNav}
+          />
+        )}
+
+        {role === 'admin' && (
+          <>
+            {(activeNav === 'overview' || activeNav === 'users' || activeNav === 'audit') && (
+              <AdminManagement
+                currentUser={user}
+                forcedTab={activeNav === 'audit' ? 'audit' : activeNav === 'users' ? 'users' : undefined}
+              />
+            )}
+            {(activeNav === 'overview' || activeNav === 'customers' || activeNav === 'accounts') && (
+              <StaffManagement
+                forcedTab={activeNav === 'accounts' ? 'accounts' : activeNav === 'customers' ? 'customers' : undefined}
+              />
+            )}
+          </>
+        )}
+
         <footer className="dashboard-footer"><span>© 2026 Northstar Banking</span><span>Designed for a clearer banking experience</span></footer>
       </div>
     </main>
@@ -204,7 +368,7 @@ export default function App() {
   }
   return <Routes>
     <Route path="/" element={user ? <Navigate to="/dashboard" replace/> : <AuthPage onAuthenticated={setUser}/>}/>
-    <Route path="/dashboard" element={user ? <Dashboard user={user} onLogout={logout}/> : <Navigate to="/" replace/>}/>
+    <Route path="/dashboard" element={user ? <Dashboard user={user} onUserUpdate={setUser} onLogout={logout}/> : <Navigate to="/" replace/>}/>
     <Route path="*" element={<Navigate to={user ? '/dashboard' : '/'} replace/>}/>
   </Routes>
 }

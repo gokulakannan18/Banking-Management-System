@@ -3,8 +3,8 @@ const formatUser = (user) => ({
     name: user.name,
     email: user.email,
     role: user.role,
-    isActive: user.isActive,
-    mustChangePassword: user.mustChangePassword,
+    isActive: user.isActive !== false,
+    mustChangePassword: Boolean(user.mustChangePassword),
     createdAt: user.createdAt
 });
 
