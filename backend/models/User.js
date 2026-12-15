@@ -1,8 +1,9 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
-const userSchema = new mongoose.Schema({
+const USER_ROLES = ["customer", "bank_staff", "admin"];
 
+const userSchema = new mongoose.Schema({
     name: {
         type: String,
         required: true,
@@ -26,28 +27,40 @@ const userSchema = new mongoose.Schema({
 
     role: {
         type: String,
-        enum: ["customer", "bank_staff", "admin"],
+        enum: USER_ROLES,
         default: "customer"
-    }
+    },
 
+    isActive: {
+        type: Boolean,
+        default: true
+    },
+
+    mustChangePassword: {
+        type: Boolean,
+        default: false
+    },
+
+    createdBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null
+    }
 }, {
     timestamps: true
 });
 
 userSchema.pre("save", async function () {
-
     if (!this.isModified("password")) {
         return;
     }
 
     this.password = await bcrypt.hash(this.password, 12);
-
 });
 
 userSchema.methods.comparePassword = async function (enteredPassword) {
-
     return await bcrypt.compare(enteredPassword, this.password);
-
 };
 
 module.exports = mongoose.model("User", userSchema);
+module.exports.USER_ROLES = USER_ROLES;
