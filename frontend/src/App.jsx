@@ -8,6 +8,7 @@ import {
   Users, Wallet, X
 } from 'lucide-react'
 import { getProfile, getRoleDashboard, loginRequest, registerRequest } from './api'
+import CustomerManagement from './CustomerManagement'
 
 const roleNames = {
   customer: 'Customer',
@@ -61,37 +62,69 @@ function AuthPage({ onAuthenticated }) {
     setMode(next); setError(''); setSuccess('')
   }
 
-  async function handleSubmit(e) {
-    e.preventDefault()
-    setError(''); setSuccess('')
-    if (mode === 'register' && name.trim().length < 2) {
-      setError('Please enter your full name.'); return
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Please enter a valid email address.'); return
-    }
-    if (mode === 'register' && password.length < 8) {
-      setError('Your password must contain at least 8 characters.'); return
-    }
-    if (!password) { setError('Please enter your password.'); return }
+  
+async function handleSubmit(e) {
+  e.preventDefault()
+  setError('')
+  setSuccess('')
 
-    setBusy(true)
-    try {
-      const result = mode === 'login'
-        ? await loginRequest(email.trim(), password)
-        : await registerRequest(name.trim(), email.trim(), password)
-      if (!result.token || !result.user) throw new Error('The server response did not include an authentication session.')
-      localStorage.setItem('banking_token', result.token)
-      localStorage.setItem('banking_user', JSON.stringify(result.user))
-      onAuthenticated(result.user)
-      setSuccess(result.message || 'Authentication successful.')
-      navigate('/dashboard')
-    } catch (err) {
-      setError(err.message || 'Unable to connect. Please try again.')
-    } finally {
-      setBusy(false)
-    }
+  if (mode === 'register' && name.trim().length < 2) {
+    setError('Please enter your full name.')
+    return
   }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setError('Please enter a valid email address.')
+    return
+  }
+
+  if (mode === 'register' && password.length < 8) {
+    setError('Your password must contain at least 8 characters.')
+    return
+  }
+
+  if (!password) {
+    setError('Please enter your password.')
+    return
+  }
+
+  setBusy(true)
+
+  try {
+    if (mode === 'register') {
+      const result = await registerRequest(
+        name.trim(),
+        email.trim(),
+        password
+      )
+
+      setSuccess(
+        result.message || 'Account created successfully. Please sign in.'
+      )
+      setMode('login')
+      setPassword('')
+      setName('')
+      return
+    }
+
+    const result = await loginRequest(email.trim(), password)
+
+    if (!result.token || !result.user) {
+      throw new Error('The server response did not include an authentication session.')
+    }
+
+    localStorage.setItem('banking_token', result.token)
+    localStorage.setItem('banking_user', JSON.stringify(result.user))
+
+    onAuthenticated(result.user)
+    navigate('/dashboard')
+
+  } catch (err) {
+    setError(err.message || 'Unable to connect. Please try again.')
+  } finally {
+    setBusy(false)
+  }
+}
 
   return <AuthLayout mode={mode}>
     <div className="form-heading">
@@ -183,6 +216,9 @@ function Dashboard({ user, onLogout }) {
           <div className="info-panel"><div className="panel-icon"><ShieldCheck/></div><div><h3>Your access is protected</h3><p>Role permissions are checked by the server. This page does not grant additional privileges to your account.</p></div></div>
           <div className="account-panel"><span className="panel-overline">SIGNED IN AS</span><strong>{user?.email}</strong><span className="role-chip">{roleTitle}</span></div>
         </div>
+        {role === 'customer' && (
+  <CustomerManagement user={user} />
+)}
         <footer className="dashboard-footer"><span>© 2026 Northstar Banking</span><span>Designed for a clearer banking experience</span></footer>
       </div>
     </main>

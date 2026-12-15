@@ -44,3 +44,35 @@ export async function getRoleDashboard(role) {
   }
   return apiRequest(paths[role])
 }
+
+
+
+// CUSTOMER PROFILE APIs
+
+export async function getCustomerProfile() {
+  return apiRequest('/api/customers/me')
+}
+
+export async function updateCustomerProfile(profileData) {
+  return apiRequest('/api/customers/me', {
+    method: 'PUT',
+    body: JSON.stringify(profileData)
+  })
+}
+
+// BANK ACCOUNT APIs
+
+export async function getMyAccounts() {
+  return apiRequest('/api/accounts')
+}
+
+export async function getAccountDetails(accountId) {
+  return apiRequest(`/api/accounts/${accountId}`)
+}
+
+export async function createBankAccount(accountData) {
+  return apiRequest('/api/accounts', {
+    method: 'POST',
+    body: JSON.stringify(accountData)
+  })
+}
