@@ -1,22 +1,27 @@
-
 import { useEffect, useState } from 'react'
 import {
   UserRound, CreditCard, Plus, Save, X, RefreshCw,
-  ShieldCheck, MapPin, Calendar, Phone, Hash, Building2
+  ShieldCheck, MapPin, Building2, ArrowLeftRight,
+  ArrowDownLeft, ArrowUpRight
 } from 'lucide-react'
 
 import {
   getCustomerProfile,
   updateCustomerProfile,
   getMyAccounts,
-  createBankAccount
+  createBankAccount,
+  getTransactions,
+  depositToAccount,
+  withdrawFromAccount,
+  transferFunds
 } from './api'
 
-export default function CustomerManagement({ user }) {
-  const [activeTab, setActiveTab] = useState('profile')
+export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
+  const [activeTab, setActiveTab] = useState(forcedTab || 'profile')
   const [profile, setProfile] = useState(null)
   const [form, setForm] = useState({})
   const [accounts, setAccounts] = useState([])
+  const [transactions, setTransactions] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [showAccountForm, setShowAccountForm] = useState(false)
@@ -30,14 +35,27 @@ export default function CustomerManagement({ user }) {
     branchName: 'Main Branch'
   })
 
+  const [txType, setTxType] = useState('deposit')
+  const [txForm, setTxForm] = useState({
+    accountId: '',
+    toAccountNumber: '',
+    amount: '',
+    description: ''
+  })
+
+  useEffect(() => {
+    if (forcedTab) setActiveTab(forcedTab)
+  }, [forcedTab])
+
   async function loadData() {
     setLoading(true)
     setError('')
 
     try {
-      const [profileData, accountData] = await Promise.all([
+      const [profileData, accountData, txData] = await Promise.all([
         getCustomerProfile(),
-        getMyAccounts()
+        getMyAccounts(),
+        getTransactions()
       ])
 
       setProfile(profileData.profile || {})
@@ -58,7 +76,14 @@ export default function CustomerManagement({ user }) {
         idNumber: profileData.profile?.idNumber || ''
       })
 
-      setAccounts(accountData.accounts || [])
+      const loadedAccounts = accountData.accounts || []
+      setAccounts(loadedAccounts)
+      setTransactions(txData.transactions || [])
+
+      const firstActive = loadedAccounts.find(a => a.status === 'active')
+      if (firstActive && !txForm.accountId) {
+        setTxForm(prev => ({ ...prev, accountId: firstActive._id }))
+      }
     } catch (err) {
       setError(err.message || 'Unable to load customer information.')
     } finally {
@@ -98,6 +123,7 @@ export default function CustomerManagement({ user }) {
 
       if (result.user) {
         localStorage.setItem('banking_user', JSON.stringify(result.user))
+        if (onUserUpdate) onUserUpdate(result.user)
       }
 
       setMessage(result.message || 'Profile updated successfully.')
@@ -138,23 +164,63 @@ export default function CustomerManagement({ user }) {
     }
   }
 
+  async function handleTransactionSubmit(e) {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const amount = Number(txForm.amount)
+      let result
+      if (txType === 'deposit') {
+        result = await depositToAccount({
+          accountId: txForm.accountId,
+          amount,
+          description: txForm.description || 'Cash deposit'
+        })
+      } else if (txType === 'withdraw') {
+        result = await withdrawFromAccount({
+          accountId: txForm.accountId,
+          amount,
+          description: txForm.description || 'Cash withdrawal'
+        })
+      } else {
+        result = await transferFunds({
+          fromAccountId: txForm.accountId,
+          toAccountNumber: txForm.toAccountNumber,
+          amount,
+          description: txForm.description || 'Fund transfer'
+        })
+      }
+
+      setMessage(result.message || 'Transaction completed.')
+      setTxForm(prev => ({ ...prev, toAccountNumber: '', amount: '', description: '' }))
+      await loadData()
+    } catch (err) {
+      setError(err.message || 'Transaction failed.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (loading) {
     return <div className="customer-loading">Loading customer information...</div>
   }
 
   const kycStatus = profile?.kycStatus || 'pending'
+  const activeAccounts = accounts.filter(a => a.status === 'active')
 
   return (
     <section className="customer-management">
-
       <div className="customer-heading">
         <div>
           <span className="form-kicker">CUSTOMER SERVICES</span>
           <h2>Profile & Account Management</h2>
-          <p>Manage your personal information and bank accounts.</p>
+          <p>Manage your personal information, bank accounts, balances, and transactions.</p>
         </div>
 
-        <button className="refresh-btn" onClick={loadData}>
+        <button type="button" className="refresh-btn" onClick={loadData}>
           <RefreshCw size={16} /> Refresh
         </button>
       </div>
@@ -164,6 +230,7 @@ export default function CustomerManagement({ user }) {
 
       <div className="customer-tabs">
         <button
+          type="button"
           className={activeTab === 'profile' ? 'active' : ''}
           onClick={() => setActiveTab('profile')}
         >
@@ -171,16 +238,24 @@ export default function CustomerManagement({ user }) {
         </button>
 
         <button
+          type="button"
           className={activeTab === 'accounts' ? 'active' : ''}
           onClick={() => setActiveTab('accounts')}
         >
-          <CreditCard size={17} /> My Accounts
+          <CreditCard size={17} /> My Accounts ({accounts.length})
+        </button>
+
+        <button
+          type="button"
+          className={activeTab === 'transactions' ? 'active' : ''}
+          onClick={() => setActiveTab('transactions')}
+        >
+          <ArrowLeftRight size={17} /> Balance & Transactions
         </button>
       </div>
 
       {activeTab === 'profile' && (
         <form className="management-panel" onSubmit={handleSaveProfile}>
-
           <div className="management-panel-heading">
             <div>
               <h3>Personal Information</h3>
@@ -298,14 +373,14 @@ export default function CustomerManagement({ user }) {
 
       {activeTab === 'accounts' && (
         <div className="accounts-section">
-
           <div className="accounts-heading">
             <div>
               <h3>Your Bank Accounts</h3>
-              <p>View your accounts and track their status.</p>
+              <p>View your accounts and track their approval status.</p>
             </div>
 
             <button
+              type="button"
               className="primary-btn"
               onClick={() => setShowAccountForm(value => !value)}
             >
@@ -427,6 +502,135 @@ export default function CustomerManagement({ user }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'transactions' && (
+        <div>
+          {activeAccounts.length === 0 ? (
+            <div className="empty-accounts">
+              <ArrowLeftRight size={35} />
+              <h3>No active accounts for transactions</h3>
+              <p>Apply for an account and wait for Bank Staff approval to deposit, withdraw, or transfer funds.</p>
+            </div>
+          ) : (
+            <form className="management-panel account-form" onSubmit={handleTransactionSubmit}>
+              <div className="management-panel-heading">
+                <div>
+                  <h3>Move Funds</h3>
+                  <p>Deposit, withdraw, or transfer funds between active accounts.</p>
+                </div>
+                <div className="btn-row">
+                  {['deposit', 'withdraw', 'transfer'].map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={txType === mode ? 'primary-btn' : 'secondary-btn'}
+                      onClick={() => setTxType(mode)}
+                    >
+                      {mode.charAt(0).toUpperCase() + mode.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="management-grid">
+                <label>
+                  {txType === 'transfer' ? 'From Account' : 'Account'}
+                  <select
+                    value={txForm.accountId}
+                    onChange={e => setTxForm({ ...txForm, accountId: e.target.value })}
+                    required
+                  >
+                    <option value="">Select active account...</option>
+                    {activeAccounts.map(acc => (
+                      <option key={acc._id} value={acc._id}>
+                        {acc.accountNumber} ({acc.accountType}) — {acc.currency} {Number(acc.balance).toFixed(2)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {txType === 'transfer' && (
+                  <label>
+                    Destination Account Number
+                    <input
+                      value={txForm.toAccountNumber}
+                      onChange={e => setTxForm({ ...txForm, toAccountNumber: e.target.value })}
+                      placeholder="e.g. NS1234567890"
+                      required
+                    />
+                  </label>
+                )}
+
+                <label>
+                  Amount
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={txForm.amount}
+                    onChange={e => setTxForm({ ...txForm, amount: e.target.value })}
+                    placeholder="0.00"
+                    required
+                  />
+                </label>
+
+                <label>
+                  Description
+                  <input
+                    value={txForm.description}
+                    onChange={e => setTxForm({ ...txForm, description: e.target.value })}
+                    placeholder="Optional note"
+                  />
+                </label>
+              </div>
+
+              <button className="primary-btn" type="submit" disabled={saving}>
+                {saving ? 'Processing...' : `Submit ${txType}`}
+              </button>
+            </form>
+          )}
+
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Reference</th>
+                  <th>Account</th>
+                  <th>Type</th>
+                  <th>Amount</th>
+                  <th>Balance After</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.length === 0 ? (
+                  <tr>
+                    <td colSpan="6" className="empty-cell">No transactions yet.</td>
+                  </tr>
+                ) : transactions.map(tx => (
+                  <tr key={tx._id}>
+                    <td>{new Date(tx.createdAt).toLocaleString()}</td>
+                    <td><strong>{tx.referenceId}</strong></td>
+                    <td>{tx.account?.accountNumber || '—'}</td>
+                    <td className="capitalize">
+                      <span className={`tx-badge ${tx.direction === 'credit' ? 'tx-credit' : 'tx-debit'}`}>
+                        {tx.direction === 'credit' ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />}
+                        {tx.type}
+                      </span>
+                    </td>
+                    <td>
+                      <strong className={tx.direction === 'credit' ? 'text-credit' : 'text-debit'}>
+                        {tx.direction === 'credit' ? '+' : '-'}{tx.currency} {Number(tx.amount).toFixed(2)}
+                      </strong>
+                    </td>
+                    <td>{tx.currency} {Number(tx.balanceAfter).toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </section>
