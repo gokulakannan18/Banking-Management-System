@@ -2,8 +2,10 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const BankAccount = require("../models/BankAccount");
 const { ACCOUNT_TYPES, ACCOUNT_STATUSES } = require("../models/BankAccount");
+const Transaction = require("../models/Transaction");
 const AuditLog = require("../models/AuditLog");
 const { generateUniqueAccountNumber } = require("../utils/accountNumber");
+const { generateTransactionRef, findAuthorizedAccount } = require("../utils/accountHelpers");
 
 exports.createAccount = async (req, res) => {
     try {
@@ -15,8 +17,9 @@ exports.createAccount = async (req, res) => {
             });
         }
 
-        const depositAmount = Number(initialDeposit);
-        if (Number.isNaN(depositAmount) || depositAmount < 0) {
+        const parsedDeposit = Number(initialDeposit);
+        const depositAmount = Math.round(parsedDeposit * 100) / 100;
+        if (!Number.isFinite(parsedDeposit) || depositAmount < 0) {
             return res.status(400).json({
                 message: "initialDeposit must be a non-negative number"
             });
@@ -60,6 +63,20 @@ exports.createAccount = async (req, res) => {
             branchName: branchName ? String(branchName).trim() : "Main Branch",
             openedBy: req.user._id
         });
+
+        if (depositAmount > 0) {
+            await Transaction.create({
+                referenceId: generateTransactionRef(),
+                account: account._id,
+                type: "deposit",
+                direction: "credit",
+                amount: depositAmount,
+                balanceAfter: account.balance,
+                currency: account.currency,
+                description: "Initial opening deposit",
+                performedBy: req.user._id
+            });
+        }
 
         await AuditLog.create({
             action: "ACCOUNT_CREATED",
@@ -137,36 +154,44 @@ exports.listAccounts = async (req, res) => {
 
 exports.getAccountById = async (req, res) => {
     try {
-        const { id } = req.params;
-
-        if (!mongoose.isValidObjectId(id)) {
-            return res.status(400).json({
-                message: "Invalid account ID"
-            });
-        }
-
-        const account = await BankAccount.findById(id)
-            .populate("customer", "name email")
-            .populate("openedBy", "name email role");
-
-        if (!account) {
-            return res.status(404).json({
-                message: "Bank account not found"
-            });
-        }
-
-        if (req.user.role === "customer" && String(account.customer._id) !== String(req.user._id)) {
-            return res.status(403).json({
-                message: "You do not have permission to access this account"
+        const result = await findAuthorizedAccount(req.params.id, req.user);
+        if (result.errorStatus) {
+            return res.status(result.errorStatus).json({
+                message: result.errorMessage
             });
         }
 
         res.status(200).json({
-            account
+            account: result.account
         });
     } catch (error) {
         res.status(500).json({
             message: "Failed to retrieve bank account"
+        });
+    }
+};
+
+exports.getAccountBalance = async (req, res) => {
+    try {
+        const result = await findAuthorizedAccount(req.params.id, req.user);
+        if (result.errorStatus) {
+            return res.status(result.errorStatus).json({
+                message: result.errorMessage
+            });
+        }
+
+        const { account } = result;
+        res.status(200).json({
+            accountId: account._id,
+            accountNumber: account.accountNumber,
+            accountType: account.accountType,
+            balance: account.balance,
+            currency: account.currency,
+            status: account.status
+        });
+    } catch (error) {
+        res.status(500).json({
+            message: "Failed to retrieve account balance"
         });
     }
 };

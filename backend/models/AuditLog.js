@@ -13,7 +13,8 @@ const auditLogSchema = new mongoose.Schema({
             "PROFILE_UPDATED",
             "KYC_UPDATED",
             "ACCOUNT_CREATED",
-            "ACCOUNT_STATUS_UPDATED"
+            "ACCOUNT_STATUS_UPDATED",
+            "TRANSACTION_CREATED"
         ]
     },
     actor: {
