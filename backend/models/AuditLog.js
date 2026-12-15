@@ -4,7 +4,17 @@ const auditLogSchema = new mongoose.Schema({
     action: {
         type: String,
         required: true,
-        enum: ["ADMIN_SEEDED", "USER_CREATED", "ROLE_UPDATED", "STATUS_UPDATED", "PASSWORD_CHANGED"]
+        enum: [
+            "ADMIN_SEEDED",
+            "USER_CREATED",
+            "ROLE_UPDATED",
+            "STATUS_UPDATED",
+            "PASSWORD_CHANGED",
+            "PROFILE_UPDATED",
+            "KYC_UPDATED",
+            "ACCOUNT_CREATED",
+            "ACCOUNT_STATUS_UPDATED"
+        ]
     },
     actor: {
         type: mongoose.Schema.Types.ObjectId,
