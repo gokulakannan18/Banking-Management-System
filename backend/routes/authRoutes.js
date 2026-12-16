@@ -44,5 +44,4 @@ router.get("/admin-dashboard", protect, authorizeRoles("admin"), (req, res) => {
     });
 
 });
-
 module.exports = router;

@@ -17,7 +17,6 @@ export async function apiRequest(path, options = {}) {
   }
   return data
 }
-
 export async function loginRequest(email, password) {
   return apiRequest('/api/auth/login', {
     method: 'POST',
