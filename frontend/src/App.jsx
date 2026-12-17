@@ -213,20 +213,23 @@ function Dashboard({ user, onUserUpdate, onLogout }) {
         { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
         { id: 'profile', icon: <UserRound size={18}/>, label: 'My Profile' },
         { id: 'accounts', icon: <CreditCard size={18}/>, label: 'My Accounts' },
+        { id: 'beneficiaries', icon: <Users size={18}/>, label: 'Beneficiaries' },
         { id: 'transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' }
       ]
     : role === 'bank_staff'
     ? [
         { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
         { id: 'customers', icon: <Users size={18}/>, label: 'Customers & KYC' },
-        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' }
+        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' },
+        { id: 'transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' }
       ]
     : [
         { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
         { id: 'users', icon: <Users size={18}/>, label: 'Staff & Users' },
         { id: 'audit', icon: <ClipboardList size={18}/>, label: 'Audit Logs' },
         { id: 'customers', icon: <UserRound size={18}/>, label: 'Customers & KYC' },
-        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' }
+        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' },
+        { id: 'transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' }
       ]
 
   return <div className="app-shell">
@@ -339,9 +342,9 @@ function Dashboard({ user, onUserUpdate, onLogout }) {
                 forcedTab={activeNav === 'audit' ? 'audit' : activeNav === 'users' ? 'users' : undefined}
               />
             )}
-            {(activeNav === 'overview' || activeNav === 'customers' || activeNav === 'accounts') && (
+            {(activeNav === 'overview' || activeNav === 'customers' || activeNav === 'accounts' || activeNav === 'transactions') && (
               <StaffManagement
-                forcedTab={activeNav === 'accounts' ? 'accounts' : activeNav === 'customers' ? 'customers' : undefined}
+                forcedTab={activeNav === 'accounts' ? 'accounts' : activeNav === 'customers' ? 'customers' : activeNav === 'transactions' ? 'transactions' : undefined}
               />
             )}
           </>

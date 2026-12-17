@@ -261,3 +261,45 @@ exports.updateAccountStatus = async (req, res) => {
         });
     }
 };
+
+exports.lookupAccountByNumber = async (req, res) => {
+    try {
+        const accountNumber = String(req.query.accountNumber || "").trim().toUpperCase();
+        if (!accountNumber) {
+            return res.status(400).json({
+                message: "accountNumber query parameter is required"
+            });
+        }
+
+        const account = await BankAccount.findOne({ accountNumber })
+            .populate("customer", "name");
+
+        if (!account) {
+            return res.status(404).json({
+                message: "Account not found"
+            });
+        }
+
+        if (account.status !== "active") {
+            return res.status(400).json({
+                message: `Account is currently ${account.status} and cannot receive transfers`
+            });
+        }
+
+        res.status(200).json({
+            account: {
+                accountId: account._id,
+                accountNumber: account.accountNumber,
+                accountType: account.accountType,
+                currency: account.currency,
+                branchName: account.branchName,
+                status: account.status,
+                holderName: account.customer?.name || "Account Holder"
+            }
+        });
+    } catch (error) {
+        res.status(500).json({
+            message: "Failed to look up account"
+        });
+    }
+};

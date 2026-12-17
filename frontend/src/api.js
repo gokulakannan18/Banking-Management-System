@@ -99,8 +99,15 @@ export async function getAccountBalance(accountId) {
   return apiRequest(`/api/accounts/${accountId}/balance`)
 }
 
-export async function getAccountTransactions(accountId) {
-  return apiRequest(`/api/accounts/${accountId}/transactions`)
+export async function getAccountTransactions(accountId, params = {}) {
+  const query = buildTransactionSearchParams(params)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return apiRequest(`/api/accounts/${accountId}/transactions${suffix}`)
+}
+
+export async function lookupAccountNumber(accountNumber) {
+  const query = new URLSearchParams({ accountNumber: String(accountNumber || '').trim() })
+  return apiRequest(`/api/accounts/lookup?${query.toString()}`)
 }
 
 export async function createBankAccount(accountData) {
@@ -117,13 +124,96 @@ export async function updateAccountStatus(accountId, status) {
   })
 }
 
-export async function getTransactions(params = {}) {
+function buildTransactionSearchParams(params = {}) {
   const query = new URLSearchParams()
   if (params.accountId) query.set('accountId', params.accountId)
   if (params.type) query.set('type', params.type)
   if (params.direction) query.set('direction', params.direction)
+  if (params.search) query.set('search', params.search)
+  if (params.startDate) query.set('startDate', params.startDate)
+  if (params.endDate) query.set('endDate', params.endDate)
+  if (params.minAmount !== undefined && params.minAmount !== '') query.set('minAmount', String(params.minAmount))
+  if (params.maxAmount !== undefined && params.maxAmount !== '') query.set('maxAmount', String(params.maxAmount))
+  if (params.sort) query.set('sort', params.sort)
+  if (params.page) query.set('page', String(params.page))
+  if (params.limit) query.set('limit', String(params.limit))
+  return query
+}
+
+export async function getTransactions(params = {}) {
+  const query = buildTransactionSearchParams(params)
   const suffix = query.toString() ? `?${query.toString()}` : ''
   return apiRequest(`/api/transactions${suffix}`)
+}
+
+export async function getTransactionReceipt(transactionId) {
+  return apiRequest(`/api/transactions/${transactionId}/receipt`)
+}
+
+export async function getStatementPreview(params = {}) {
+  const { accountId, ...rest } = params
+  const query = buildTransactionSearchParams(rest)
+  query.set('format', 'json')
+  const path = accountId
+    ? `/api/accounts/${accountId}/statement?${query.toString()}`
+    : `/api/transactions/statement?${query.toString()}`
+  return apiRequest(path)
+}
+
+export async function downloadStatementCsv(params = {}) {
+  const { accountId, ...rest } = params
+  const query = buildTransactionSearchParams(rest)
+  query.set('format', 'csv')
+  const path = accountId
+    ? `/api/accounts/${accountId}/statement?${query.toString()}`
+    : `/api/transactions/statement?${query.toString()}`
+
+  const token = localStorage.getItem('banking_token')
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    }
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.message || `Download failed (${response.status})`)
+  }
+
+  const disposition = response.headers.get('content-disposition') || ''
+  const match = disposition.match(/filename="?([^"]+)"?/i)
+  const filename = match ? match[1] : `statement-${new Date().toISOString().slice(0, 10)}.csv`
+  const blob = await response.blob()
+  return { blob, filename }
+}
+
+export async function getBeneficiaries(params = {}) {
+  const query = new URLSearchParams()
+  if (params.search) query.set('search', params.search)
+  if (params.favorite) query.set('favorite', 'true')
+  if (params.customerId) query.set('customerId', params.customerId)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return apiRequest(`/api/beneficiaries${suffix}`)
+}
+
+export async function createBeneficiary(payload) {
+  return apiRequest('/api/beneficiaries', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+}
+
+export async function updateBeneficiary(id, payload) {
+  return apiRequest(`/api/beneficiaries/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  })
+}
+
+export async function deleteBeneficiary(id) {
+  return apiRequest(`/api/beneficiaries/${id}`, {
+    method: 'DELETE'
+  })
 }
 
 export async function depositToAccount(payload) {
