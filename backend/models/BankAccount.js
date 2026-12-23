@@ -48,6 +48,18 @@ const bankAccountSchema = new mongoose.Schema({
         default: "Main Branch"
     },
 
+    dailyTransactionLimit: {
+        type: Number,
+        default: 10000,
+        min: 0
+    },
+
+    dailyTransferLimit: {
+        type: Number,
+        default: 5000,
+        min: 0
+    },
+
     openedBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",

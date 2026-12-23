@@ -8,11 +8,13 @@ const {
     transfer,
     listTransactions,
     getTransactionReceipt,
-    exportTransactionsStatement
+    exportTransactionsStatement,
+    monitorTransactions
 } = require("../controllers/transactionController");
 
 router.use(protect);
 
+router.get("/monitor", authorizeRoles("bank_staff", "admin"), monitorTransactions);
 router.get("/", authorizeRoles("customer", "bank_staff", "admin"), listTransactions);
 router.get("/statement", authorizeRoles("customer", "bank_staff", "admin"), exportTransactionsStatement);
 router.get("/:id/receipt", authorizeRoles("customer", "bank_staff", "admin"), getTransactionReceipt);

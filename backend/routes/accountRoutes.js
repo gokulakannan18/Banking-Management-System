@@ -8,6 +8,7 @@ const {
     getAccountById,
     getAccountBalance,
     updateAccountStatus,
+    updateAccountLimits,
     lookupAccountByNumber
 } = require("../controllers/accountController");
 const {
@@ -27,5 +28,6 @@ router.get("/:id/transactions", authorizeRoles("customer", "bank_staff", "admin"
 router.get("/:id/statement", authorizeRoles("customer", "bank_staff", "admin"), getAccountStatement);
 
 router.patch("/:id/status", authorizeRoles("bank_staff", "admin"), updateAccountStatus);
+router.patch("/:id/limits", authorizeRoles("bank_staff", "admin"), updateAccountLimits);
 
 module.exports = router;

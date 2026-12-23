@@ -6,10 +6,19 @@ const Transaction = require("../models/Transaction");
 const AuditLog = require("../models/AuditLog");
 const { generateUniqueAccountNumber } = require("../utils/accountNumber");
 const { generateTransactionRef, findAuthorizedAccount } = require("../utils/accountHelpers");
+const { notifyUser } = require("../utils/notificationService");
 
 exports.createAccount = async (req, res) => {
     try {
-        const { accountType, initialDeposit = 0, currency = "USD", branchName, customerId } = req.body;
+        const {
+            accountType,
+            initialDeposit = 0,
+            currency = "USD",
+            branchName,
+            customerId,
+            dailyTransactionLimit,
+            dailyTransferLimit
+        } = req.body;
 
         if (!accountType || !ACCOUNT_TYPES.includes(accountType)) {
             return res.status(400).json({
@@ -53,7 +62,7 @@ exports.createAccount = async (req, res) => {
 
         const accountNumber = await generateUniqueAccountNumber();
 
-        const account = await BankAccount.create({
+        const accountData = {
             accountNumber,
             customer: targetCustomerId,
             accountType,
@@ -62,7 +71,25 @@ exports.createAccount = async (req, res) => {
             status: isCustomerSelfRequest ? "pending" : "active",
             branchName: branchName ? String(branchName).trim() : "Main Branch",
             openedBy: req.user._id
-        });
+        };
+
+        if (!isCustomerSelfRequest && dailyTransactionLimit !== undefined) {
+            const parsedDaily = Number(dailyTransactionLimit);
+            if (!Number.isFinite(parsedDaily) || parsedDaily < 0) {
+                return res.status(400).json({ message: "dailyTransactionLimit must be a non-negative number" });
+            }
+            accountData.dailyTransactionLimit = parsedDaily;
+        }
+
+        if (!isCustomerSelfRequest && dailyTransferLimit !== undefined) {
+            const parsedTransfer = Number(dailyTransferLimit);
+            if (!Number.isFinite(parsedTransfer) || parsedTransfer < 0) {
+                return res.status(400).json({ message: "dailyTransferLimit must be a non-negative number" });
+            }
+            accountData.dailyTransferLimit = parsedTransfer;
+        }
+
+        const account = await BankAccount.create(accountData);
 
         if (depositAmount > 0) {
             await Transaction.create({
@@ -88,6 +115,16 @@ exports.createAccount = async (req, res) => {
                 accountType: account.accountType,
                 status: account.status
             }
+        });
+
+        await notifyUser({
+            userId: targetCustomerId,
+            title: "Bank Account Update",
+            message: isCustomerSelfRequest
+                ? `Your ${account.accountType} account application (${account.accountNumber}) is pending approval.`
+                : `Your ${account.accountType} account (${account.accountNumber}) has been opened and is now active.`,
+            type: "account",
+            metadata: { accountId: account._id, accountNumber: account.accountNumber }
         });
 
         res.status(201).json({
@@ -187,7 +224,9 @@ exports.getAccountBalance = async (req, res) => {
             accountType: account.accountType,
             balance: account.balance,
             currency: account.currency,
-            status: account.status
+            status: account.status,
+            dailyTransactionLimit: account.dailyTransactionLimit,
+            dailyTransferLimit: account.dailyTransferLimit
         });
     } catch (error) {
         res.status(500).json({
@@ -251,6 +290,14 @@ exports.updateAccountStatus = async (req, res) => {
             }
         });
 
+        await notifyUser({
+            userId: account.customer,
+            title: "Account Status Changed",
+            message: `Your account ${account.accountNumber} status changed from ${previousStatus} to ${status}.`,
+            type: "account",
+            metadata: { accountId: account._id, status }
+        });
+
         res.status(200).json({
             message: `Account status updated to ${status}`,
             account
@@ -258,6 +305,67 @@ exports.updateAccountStatus = async (req, res) => {
     } catch (error) {
         res.status(500).json({
             message: "Failed to update account status"
+        });
+    }
+};
+
+exports.updateAccountLimits = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { dailyTransactionLimit, dailyTransferLimit } = req.body;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({ message: "Invalid account ID" });
+        }
+
+        if (dailyTransactionLimit === undefined && dailyTransferLimit === undefined) {
+            return res.status(400).json({
+                message: "Provide dailyTransactionLimit or dailyTransferLimit"
+            });
+        }
+
+        const account = await BankAccount.findById(id);
+        if (!account) {
+            return res.status(404).json({ message: "Bank account not found" });
+        }
+
+        if (dailyTransactionLimit !== undefined) {
+            const parsedDaily = Number(dailyTransactionLimit);
+            if (!Number.isFinite(parsedDaily) || parsedDaily < 0) {
+                return res.status(400).json({ message: "dailyTransactionLimit must be a non-negative number" });
+            }
+            account.dailyTransactionLimit = parsedDaily;
+        }
+
+        if (dailyTransferLimit !== undefined) {
+            const parsedTransfer = Number(dailyTransferLimit);
+            if (!Number.isFinite(parsedTransfer) || parsedTransfer < 0) {
+                return res.status(400).json({ message: "dailyTransferLimit must be a non-negative number" });
+            }
+            account.dailyTransferLimit = parsedTransfer;
+        }
+
+        await account.save();
+
+        await AuditLog.create({
+            action: "LIMITS_UPDATED",
+            actor: req.user._id,
+            targetUser: account.customer,
+            details: {
+                accountId: account._id,
+                accountNumber: account.accountNumber,
+                dailyTransactionLimit: account.dailyTransactionLimit,
+                dailyTransferLimit: account.dailyTransferLimit
+            }
+        });
+
+        res.status(200).json({
+            message: "Account transaction limits updated successfully",
+            account
+        });
+    } catch (error) {
+        res.status(500).json({
+            message: "Failed to update account limits"
         });
     }
 };

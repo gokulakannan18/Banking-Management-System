@@ -1,7 +1,12 @@
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const { USER_ROLES } = require("../models/User");
+const CustomerProfile = require("../models/CustomerProfile");
+const BankAccount = require("../models/BankAccount");
+const Loan = require("../models/Loan");
+const FixedDeposit = require("../models/FixedDeposit");
 const AuditLog = require("../models/AuditLog");
+const { AUDIT_ACTIONS } = require("../models/AuditLog");
 const { formatUser } = require("../utils/formatUser");
 
 const STAFF_AND_ADMIN_ROLES = ["bank_staff", "admin"];
@@ -208,9 +213,39 @@ exports.updateUserStatus = async (req, res) => {
 
 exports.getAuditLogs = async (req, res) => {
     try {
-        const logs = await AuditLog.find()
+        const filter = {};
+
+        if (req.query.action) {
+            if (!AUDIT_ACTIONS.includes(req.query.action)) {
+                return res.status(400).json({ message: "Invalid audit action filter" });
+            }
+            filter.action = req.query.action;
+        }
+
+        if (req.query.startDate || req.query.endDate) {
+            filter.createdAt = {};
+            if (req.query.startDate) {
+                const start = new Date(req.query.startDate);
+                if (Number.isNaN(start.getTime())) {
+                    return res.status(400).json({ message: "Invalid startDate" });
+                }
+                filter.createdAt.$gte = start;
+            }
+            if (req.query.endDate) {
+                const end = new Date(req.query.endDate);
+                if (Number.isNaN(end.getTime())) {
+                    return res.status(400).json({ message: "Invalid endDate" });
+                }
+                end.setHours(23, 59, 59, 999);
+                filter.createdAt.$lte = end;
+            }
+        }
+
+        const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
+
+        const logs = await AuditLog.find(filter)
             .sort({ createdAt: -1 })
-            .limit(100)
+            .limit(limit)
             .populate("actor", "name email role")
             .populate("targetUser", "name email role");
 
@@ -221,6 +256,80 @@ exports.getAuditLogs = async (req, res) => {
     } catch (error) {
         res.status(500).json({
             message: "Failed to retrieve audit logs"
+        });
+    }
+};
+
+exports.getDashboardSummary = async (req, res) => {
+    try {
+        const [
+            totalCustomers,
+            totalStaff,
+            totalAdmins,
+            accountStats,
+            pendingKycCount,
+            pendingLoansCount,
+            activeLoansCount,
+            activeFixedDeposits,
+            recentAuditLogs
+        ] = await Promise.all([
+            User.countDocuments({ role: "customer" }),
+            User.countDocuments({ role: "bank_staff" }),
+            User.countDocuments({ role: "admin" }),
+            BankAccount.aggregate([
+                {
+                    $group: {
+                        _id: "$status",
+                        count: { $sum: 1 },
+                        totalBalance: { $sum: "$balance" }
+                    }
+                }
+            ]),
+            CustomerProfile.countDocuments({ kycStatus: "pending" }),
+            Loan.countDocuments({ status: "pending" }),
+            Loan.countDocuments({ status: "active" }),
+            FixedDeposit.countDocuments({ status: "active" }),
+            AuditLog.find()
+                .sort({ createdAt: -1 })
+                .limit(10)
+                .populate("actor", "name email role")
+                .populate("targetUser", "name email role")
+        ]);
+
+        const accountsByStatus = { pending: 0, active: 0, frozen: 0, closed: 0 };
+        let totalBalanceHeld = 0;
+
+        for (const item of accountStats) {
+            accountsByStatus[item._id] = item.count;
+            totalBalanceHeld += item.totalBalance;
+        }
+
+        res.status(200).json({
+            users: {
+                customers: totalCustomers,
+                bankStaff: totalStaff,
+                admins: totalAdmins
+            },
+            accounts: {
+                byStatus: accountsByStatus,
+                totalAccounts: Object.values(accountsByStatus).reduce((a, b) => a + b, 0),
+                totalBalanceHeld: Math.round(totalBalanceHeld * 100) / 100
+            },
+            kyc: {
+                pendingReviews: pendingKycCount
+            },
+            loans: {
+                pendingApplications: pendingLoansCount,
+                activeLoans: activeLoansCount
+            },
+            fixedDeposits: {
+                activeCount: activeFixedDeposits
+            },
+            recentAuditLogs
+        });
+    } catch (error) {
+        res.status(500).json({
+            message: "Failed to load admin dashboard summary"
         });
     }
 };

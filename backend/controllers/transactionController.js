@@ -5,6 +5,9 @@ const Transaction = require("../models/Transaction");
 const { TRANSACTION_TYPES, TRANSACTION_DIRECTIONS } = require("../models/Transaction");
 const AuditLog = require("../models/AuditLog");
 const { generateTransactionRef, findAuthorizedAccount } = require("../utils/accountHelpers");
+const { checkDailyLimits } = require("../utils/transactionLimits");
+const { notifyUser } = require("../utils/notificationService");
+const { formatReceiptText, formatStatementText } = require("../utils/statementFormatter");
 
 const SORT_OPTIONS = {
     newest: { createdAt: -1 },
@@ -262,6 +265,15 @@ exports.deposit = async (req, res) => {
             }
         });
 
+        await notifyUser({
+            userId: result.account.customer._id,
+            email: result.account.customer.email,
+            title: "Deposit Credited",
+            message: `${updatedAccount.currency} ${amount.toFixed(2)} was deposited into ${updatedAccount.accountNumber}. New balance: ${updatedAccount.currency} ${transaction.balanceAfter.toFixed(2)}.`,
+            type: "transaction",
+            metadata: { referenceId: transaction.referenceId, transactionId: transaction._id }
+        });
+
         res.status(201).json({
             message: "Deposit successful",
             balance: transaction.balanceAfter,
@@ -295,6 +307,13 @@ exports.withdraw = async (req, res) => {
         if (result.account.status !== "active") {
             return res.status(400).json({
                 message: "Account must be active to make a withdrawal"
+            });
+        }
+
+        const limitCheck = await checkDailyLimits(result.account, amount, "withdrawal");
+        if (!limitCheck.allowed) {
+            return res.status(400).json({
+                message: limitCheck.message
             });
         }
 
@@ -332,6 +351,15 @@ exports.withdraw = async (req, res) => {
                 accountNumber: updatedAccount.accountNumber,
                 amount
             }
+        });
+
+        await notifyUser({
+            userId: result.account.customer._id,
+            email: result.account.customer.email,
+            title: "Withdrawal Alert",
+            message: `${updatedAccount.currency} ${amount.toFixed(2)} was withdrawn from ${updatedAccount.accountNumber}. Remaining balance: ${updatedAccount.currency} ${transaction.balanceAfter.toFixed(2)}.`,
+            type: "transaction",
+            metadata: { referenceId: transaction.referenceId, transactionId: transaction._id }
         });
 
         res.status(201).json({
@@ -378,6 +406,13 @@ exports.transfer = async (req, res) => {
             });
         }
 
+        const limitCheck = await checkDailyLimits(fromAccount, amount, "transfer");
+        if (!limitCheck.allowed) {
+            return res.status(400).json({
+                message: limitCheck.message
+            });
+        }
+
         let toAccount = null;
         let usedBeneficiary = null;
 
@@ -405,18 +440,18 @@ exports.transfer = async (req, res) => {
                 });
             }
 
-            toAccount = await BankAccount.findById(usedBeneficiary.bankAccount);
+            toAccount = await BankAccount.findById(usedBeneficiary.bankAccount).populate("customer", "name email");
         } else if (toAccountId) {
             if (!mongoose.isValidObjectId(toAccountId)) {
                 return res.status(400).json({
                     message: "Invalid destination account ID"
                 });
             }
-            toAccount = await BankAccount.findById(toAccountId);
+            toAccount = await BankAccount.findById(toAccountId).populate("customer", "name email");
         } else if (toAccountNumber) {
             toAccount = await BankAccount.findOne({
                 accountNumber: String(toAccountNumber).trim().toUpperCase()
-            });
+            }).populate("customer", "name email");
         } else {
             return res.status(400).json({
                 message: "Provide beneficiaryId, toAccountNumber, or toAccountId"
@@ -478,7 +513,7 @@ exports.transfer = async (req, res) => {
             : "Fund transfer";
         const cleanDescription = String(description || "").trim() || defaultNote;
 
-        const [debitTransaction] = await Transaction.create([
+        const [debitTransaction, creditTransaction] = await Transaction.create([
             {
                 referenceId,
                 account: debitedAccount._id,
@@ -518,6 +553,25 @@ exports.transfer = async (req, res) => {
                 ...(usedBeneficiary ? { beneficiaryId: usedBeneficiary._id, beneficiaryNickname: usedBeneficiary.nickname } : {})
             }
         });
+
+        await Promise.all([
+            notifyUser({
+                userId: fromAccount.customer._id,
+                email: fromAccount.customer.email,
+                title: "Transfer Sent",
+                message: `${debitedAccount.currency} ${amount.toFixed(2)} transferred from ${debitedAccount.accountNumber} to ${creditedAccount.accountNumber}. Ref: ${referenceId}.`,
+                type: "transaction",
+                metadata: { referenceId, transactionId: debitTransaction._id }
+            }),
+            notifyUser({
+                userId: toAccount.customer._id,
+                email: toAccount.customer.email,
+                title: "Transfer Received",
+                message: `${creditedAccount.currency} ${amount.toFixed(2)} received into ${creditedAccount.accountNumber} from ${debitedAccount.accountNumber}. Ref: ${referenceId}.`,
+                type: "transaction",
+                metadata: { referenceId, transactionId: creditTransaction._id }
+            })
+        ]);
 
         res.status(201).json({
             message: "Transfer successful",
@@ -658,13 +712,11 @@ exports.listTransactions = async (req, res) => {
 exports.getTransactionReceipt = async (req, res) => {
     try {
         const { id } = req.params;
-        if (!mongoose.isValidObjectId(id)) {
-            return res.status(400).json({
-                message: "Invalid transaction ID"
-            });
-        }
+        const query = mongoose.isValidObjectId(id)
+            ? { _id: id }
+            : { referenceId: id };
 
-        const transaction = await Transaction.findById(id)
+        const transaction = await Transaction.findOne(query)
             .populate({
                 path: "account",
                 select: "accountNumber accountType currency branchName customer",
@@ -690,6 +742,16 @@ exports.getTransactionReceipt = async (req, res) => {
             return res.status(403).json({
                 message: "You do not have permission to view this receipt"
             });
+        }
+
+        if (String(req.query.format || "json").toLowerCase() === "txt") {
+            const receiptText = formatReceiptText(transaction);
+            res.setHeader("Content-Type", "text/plain; charset=utf-8");
+            res.setHeader(
+                "Content-Disposition",
+                `attachment; filename="receipt-${transaction.referenceId}.txt"`
+            );
+            return res.status(200).send(receiptText);
         }
 
         const receipt = {
@@ -778,6 +840,16 @@ exports.getAccountStatement = async (req, res) => {
                 `attachment; filename="statement-${result.account.accountNumber}-${dateTag}.csv"`
             );
             return res.status(200).send(csv);
+        }
+
+        if (format === "txt") {
+            const text = formatStatementText(result.account, summary, transactions);
+            res.setHeader("Content-Type", "text/plain; charset=utf-8");
+            res.setHeader(
+                "Content-Disposition",
+                `attachment; filename="statement-${result.account.accountNumber}.txt"`
+            );
+            return res.status(200).send(text);
         }
 
         res.status(200).json({
@@ -883,6 +955,51 @@ exports.exportTransactionsStatement = async (req, res) => {
     } catch (error) {
         res.status(500).json({
             message: "Failed to export transactions statement"
+        });
+    }
+};
+
+exports.monitorTransactions = async (req, res) => {
+    try {
+        const threshold = Math.max(0, Number(req.query.minAmount || 5000));
+        const hours = Math.max(1, Number(req.query.hours || 24));
+        const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+
+        const [flaggedTransactions, volumeStats] = await Promise.all([
+            Transaction.find({
+                amount: { $gte: threshold },
+                createdAt: { $gte: since }
+            })
+                .sort({ amount: -1, createdAt: -1 })
+                .limit(50)
+                .populate({
+                    path: "account",
+                    select: "accountNumber accountType customer",
+                    populate: { path: "customer", select: "name email" }
+                })
+                .populate("relatedAccount", "accountNumber"),
+            Transaction.aggregate([
+                { $match: { createdAt: { $gte: since } } },
+                {
+                    $group: {
+                        _id: "$type",
+                        count: { $sum: 1 },
+                        totalAmount: { $sum: "$amount" }
+                    }
+                }
+            ])
+        ]);
+
+        res.status(200).json({
+            threshold,
+            windowHours: hours,
+            flaggedCount: flaggedTransactions.length,
+            flaggedTransactions,
+            volumeStats
+        });
+    } catch (error) {
+        res.status(500).json({
+            message: "Failed to monitor transactions"
         });
     }
 };
