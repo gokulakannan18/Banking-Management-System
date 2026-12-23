@@ -1,9 +1,13 @@
 const mongoose = require("mongoose");
 const BankAccount = require("../models/BankAccount");
+const Beneficiary = require("../models/Beneficiary");
 const Transaction = require("../models/Transaction");
 const { TRANSACTION_TYPES, TRANSACTION_DIRECTIONS } = require("../models/Transaction");
 const AuditLog = require("../models/AuditLog");
 const { generateTransactionRef, findAuthorizedAccount } = require("../utils/accountHelpers");
+const { checkDailyLimits } = require("../utils/transactionLimits");
+const { notifyUser } = require("../utils/notificationService");
+const { formatReceiptText } = require("../utils/statementFormatter");
 
 function parsePositiveAmount(rawAmount) {
     const parsed = Number(rawAmount);
@@ -29,6 +33,49 @@ function buildTransactionFilters(query) {
             return { error: `direction must be one of: ${TRANSACTION_DIRECTIONS.join(", ")}` };
         }
         filter.direction = query.direction;
+    }
+
+    if (query.startDate || query.endDate) {
+        filter.createdAt = {};
+        if (query.startDate) {
+            const start = new Date(query.startDate);
+            if (Number.isNaN(start.getTime())) {
+                return { error: "Invalid startDate" };
+            }
+            filter.createdAt.$gte = start;
+        }
+        if (query.endDate) {
+            const end = new Date(query.endDate);
+            if (Number.isNaN(end.getTime())) {
+                return { error: "Invalid endDate" };
+            }
+            end.setHours(23, 59, 59, 999);
+            filter.createdAt.$lte = end;
+        }
+    }
+
+    if (query.minAmount !== undefined || query.maxAmount !== undefined) {
+        filter.amount = {};
+        if (query.minAmount !== undefined && query.minAmount !== "") {
+            const min = Number(query.minAmount);
+            if (Number.isNaN(min) || min < 0) {
+                return { error: "Invalid minAmount" };
+            }
+            filter.amount.$gte = min;
+        }
+        if (query.maxAmount !== undefined && query.maxAmount !== "") {
+            const max = Number(query.maxAmount);
+            if (Number.isNaN(max) || max < 0) {
+                return { error: "Invalid maxAmount" };
+            }
+            filter.amount.$lte = max;
+        }
+    }
+
+    if (query.search) {
+        const safeSearch = String(query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const pattern = new RegExp(safeSearch, "i");
+        filter.$or = [{ referenceId: pattern }, { description: pattern }];
     }
 
     return { filter };
@@ -94,6 +141,15 @@ exports.deposit = async (req, res) => {
             }
         });
 
+        await notifyUser({
+            userId: result.account.customer._id,
+            email: result.account.customer.email,
+            title: "Deposit Credited",
+            message: `${updatedAccount.currency} ${amount.toFixed(2)} was deposited into ${updatedAccount.accountNumber}. New balance: ${updatedAccount.currency} ${transaction.balanceAfter.toFixed(2)}.`,
+            type: "transaction",
+            metadata: { referenceId: transaction.referenceId, transactionId: transaction._id }
+        });
+
         res.status(201).json({
             message: "Deposit successful",
             balance: transaction.balanceAfter,
@@ -127,6 +183,13 @@ exports.withdraw = async (req, res) => {
         if (result.account.status !== "active") {
             return res.status(400).json({
                 message: "Account must be active to make a withdrawal"
+            });
+        }
+
+        const limitCheck = await checkDailyLimits(result.account, amount, "withdrawal");
+        if (!limitCheck.allowed) {
+            return res.status(400).json({
+                message: limitCheck.message
             });
         }
 
@@ -166,6 +229,15 @@ exports.withdraw = async (req, res) => {
             }
         });
 
+        await notifyUser({
+            userId: result.account.customer._id,
+            email: result.account.customer.email,
+            title: "Withdrawal Alert",
+            message: `${updatedAccount.currency} ${amount.toFixed(2)} was withdrawn from ${updatedAccount.accountNumber}. Remaining balance: ${updatedAccount.currency} ${transaction.balanceAfter.toFixed(2)}.`,
+            type: "transaction",
+            metadata: { referenceId: transaction.referenceId, transactionId: transaction._id }
+        });
+
         res.status(201).json({
             message: "Withdrawal successful",
             balance: transaction.balanceAfter,
@@ -184,6 +256,7 @@ exports.transfer = async (req, res) => {
             fromAccountId,
             toAccountId,
             toAccountNumber,
+            beneficiaryId,
             amount: rawAmount,
             description = "Fund transfer"
         } = req.body;
@@ -209,6 +282,28 @@ exports.transfer = async (req, res) => {
             });
         }
 
+        const limitCheck = await checkDailyLimits(fromAccount, amount, "transfer");
+        if (!limitCheck.allowed) {
+            return res.status(400).json({
+                message: limitCheck.message
+            });
+        }
+
+        let resolvedAccountNumber = toAccountNumber;
+        if (!toAccountId && !resolvedAccountNumber && beneficiaryId) {
+            if (!mongoose.isValidObjectId(beneficiaryId)) {
+                return res.status(400).json({ message: "Invalid beneficiaryId" });
+            }
+            const beneficiary = await Beneficiary.findOne({
+                _id: beneficiaryId,
+                customer: fromAccount.customer._id
+            });
+            if (!beneficiary) {
+                return res.status(404).json({ message: "Beneficiary not found for this customer" });
+            }
+            resolvedAccountNumber = beneficiary.accountNumber;
+        }
+
         let toAccount = null;
         if (toAccountId) {
             if (!mongoose.isValidObjectId(toAccountId)) {
@@ -216,14 +311,14 @@ exports.transfer = async (req, res) => {
                     message: "Invalid destination account ID"
                 });
             }
-            toAccount = await BankAccount.findById(toAccountId);
-        } else if (toAccountNumber) {
+            toAccount = await BankAccount.findById(toAccountId).populate("customer", "name email");
+        } else if (resolvedAccountNumber) {
             toAccount = await BankAccount.findOne({
-                accountNumber: String(toAccountNumber).trim().toUpperCase()
-            });
+                accountNumber: String(resolvedAccountNumber).trim().toUpperCase()
+            }).populate("customer", "name email");
         } else {
             return res.status(400).json({
-                message: "Provide toAccountNumber or toAccountId"
+                message: "Provide toAccountNumber, toAccountId, or beneficiaryId"
             });
         }
 
@@ -279,7 +374,7 @@ exports.transfer = async (req, res) => {
         const referenceId = generateTransactionRef();
         const cleanDescription = String(description).trim() || "Fund transfer";
 
-        const [debitTransaction] = await Transaction.create([
+        const [debitTransaction, creditTransaction] = await Transaction.create([
             {
                 referenceId,
                 account: debitedAccount._id,
@@ -319,6 +414,25 @@ exports.transfer = async (req, res) => {
             }
         });
 
+        await Promise.all([
+            notifyUser({
+                userId: fromAccount.customer._id,
+                email: fromAccount.customer.email,
+                title: "Transfer Sent",
+                message: `${debitedAccount.currency} ${amount.toFixed(2)} transferred from ${debitedAccount.accountNumber} to ${creditedAccount.accountNumber}. Ref: ${referenceId}.`,
+                type: "transaction",
+                metadata: { referenceId, transactionId: debitTransaction._id }
+            }),
+            notifyUser({
+                userId: toAccount.customer._id,
+                email: toAccount.customer.email,
+                title: "Transfer Received",
+                message: `${creditedAccount.currency} ${amount.toFixed(2)} received into ${creditedAccount.accountNumber} from ${debitedAccount.accountNumber}. Ref: ${referenceId}.`,
+                type: "transaction",
+                metadata: { referenceId, transactionId: creditTransaction._id }
+            })
+        ]);
+
         res.status(201).json({
             message: "Transfer successful",
             referenceId,
@@ -353,10 +467,19 @@ exports.getAccountTransactions = async (req, res) => {
             account: result.account._id
         };
 
-        const transactions = await Transaction.find(filter)
-            .sort({ createdAt: -1 })
-            .populate("relatedAccount", "accountNumber accountType")
-            .populate("performedBy", "name email role");
+        const page = Math.max(1, Number(req.query.page || 1));
+        const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+        const skip = (page - 1) * limit;
+
+        const [total, transactions] = await Promise.all([
+            Transaction.countDocuments(filter),
+            Transaction.find(filter)
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .populate("relatedAccount", "accountNumber accountType")
+                .populate("performedBy", "name email role")
+        ]);
 
         res.status(200).json({
             account: {
@@ -368,6 +491,9 @@ exports.getAccountTransactions = async (req, res) => {
                 status: result.account.status
             },
             count: transactions.length,
+            total,
+            page,
+            pages: Math.ceil(total / limit),
             transactions
         });
     } catch (error) {
@@ -413,20 +539,140 @@ exports.listTransactions = async (req, res) => {
             filter.account = req.query.accountId;
         }
 
-        const transactions = await Transaction.find(filter)
-            .sort({ createdAt: -1 })
-            .limit(100)
-            .populate("account", "accountNumber accountType customer")
-            .populate("relatedAccount", "accountNumber accountType")
-            .populate("performedBy", "name email role");
+        const page = Math.max(1, Number(req.query.page || 1));
+        const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+        const skip = (page - 1) * limit;
+
+        const [total, transactions] = await Promise.all([
+            Transaction.countDocuments(filter),
+            Transaction.find(filter)
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .populate("account", "accountNumber accountType customer")
+                .populate("relatedAccount", "accountNumber accountType")
+                .populate("performedBy", "name email role")
+        ]);
 
         res.status(200).json({
             count: transactions.length,
+            total,
+            page,
+            pages: Math.ceil(total / limit),
             transactions
         });
     } catch (error) {
         res.status(500).json({
             message: "Failed to retrieve transactions"
+        });
+    }
+};
+
+exports.getTransactionReceipt = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const query = mongoose.isValidObjectId(id)
+            ? { _id: id }
+            : { referenceId: id };
+
+        const transaction = await Transaction.findOne(query)
+            .populate({
+                path: "account",
+                select: "accountNumber accountType currency customer",
+                populate: { path: "customer", select: "name email" }
+            })
+            .populate("relatedAccount", "accountNumber accountType")
+            .populate("performedBy", "name email role");
+
+        if (!transaction) {
+            return res.status(404).json({
+                message: "Transaction not found"
+            });
+        }
+
+        if (
+            req.user.role === "customer" &&
+            String(transaction.account?.customer?._id) !== String(req.user._id)
+        ) {
+            return res.status(403).json({
+                message: "You do not have permission to view this receipt"
+            });
+        }
+
+        if (String(req.query.format || "json").toLowerCase() === "txt") {
+            const receiptText = formatReceiptText(transaction);
+            res.setHeader("Content-Type", "text/plain; charset=utf-8");
+            res.setHeader(
+                "Content-Disposition",
+                `attachment; filename="receipt-${transaction.referenceId}.txt"`
+            );
+            return res.status(200).send(receiptText);
+        }
+
+        res.status(200).json({
+            receipt: {
+                referenceId: transaction.referenceId,
+                date: transaction.createdAt,
+                type: transaction.type,
+                direction: transaction.direction,
+                amount: transaction.amount,
+                currency: transaction.currency,
+                balanceAfter: transaction.balanceAfter,
+                description: transaction.description,
+                accountNumber: transaction.account?.accountNumber,
+                customer: transaction.account?.customer,
+                relatedAccountNumber: transaction.relatedAccount?.accountNumber || null,
+                performedBy: transaction.performedBy
+            }
+        });
+    } catch (error) {
+        res.status(500).json({
+            message: "Failed to generate transaction receipt"
+        });
+    }
+};
+
+exports.monitorTransactions = async (req, res) => {
+    try {
+        const threshold = Math.max(0, Number(req.query.minAmount || 5000));
+        const hours = Math.max(1, Number(req.query.hours || 24));
+        const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+
+        const [flaggedTransactions, volumeStats] = await Promise.all([
+            Transaction.find({
+                amount: { $gte: threshold },
+                createdAt: { $gte: since }
+            })
+                .sort({ amount: -1, createdAt: -1 })
+                .limit(50)
+                .populate({
+                    path: "account",
+                    select: "accountNumber accountType customer",
+                    populate: { path: "customer", select: "name email" }
+                })
+                .populate("relatedAccount", "accountNumber"),
+            Transaction.aggregate([
+                { $match: { createdAt: { $gte: since } } },
+                {
+                    $group: {
+                        _id: "$type",
+                        count: { $sum: 1 },
+                        totalAmount: { $sum: "$amount" }
+                    }
+                }
+            ])
+        ]);
+
+        res.status(200).json({
+            threshold,
+            windowHours: hours,
+            flaggedCount: flaggedTransactions.length,
+            flaggedTransactions,
+            volumeStats
+        });
+    } catch (error) {
+        res.status(500).json({
+            message: "Failed to monitor transactions"
         });
     }
 };

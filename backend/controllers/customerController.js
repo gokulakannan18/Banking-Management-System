@@ -5,6 +5,7 @@ const { KYC_STATUSES, ID_TYPES } = require("../models/CustomerProfile");
 const BankAccount = require("../models/BankAccount");
 const AuditLog = require("../models/AuditLog");
 const { formatUser } = require("../utils/formatUser");
+const { notifyUser } = require("../utils/notificationService");
 
 function buildAddressUpdate(currentAddress, incomingAddress) {
     if (!incomingAddress || typeof incomingAddress !== "object") {
@@ -227,6 +228,15 @@ exports.updateCustomerKyc = async (req, res) => {
             actor: req.user._id,
             targetUser: customer._id,
             details: { previousStatus, newStatus: kycStatus }
+        });
+
+        await notifyUser({
+            userId: customer._id,
+            email: customer.email,
+            title: "KYC Verification Update",
+            message: `Your KYC verification status has been updated to ${kycStatus}.${profile.kycNotes ? " Note: " + profile.kycNotes : ""}`,
+            type: "kyc",
+            metadata: { kycStatus }
         });
 
         res.status(200).json({

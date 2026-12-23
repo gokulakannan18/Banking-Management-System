@@ -19,6 +19,11 @@ app.use("/api/admin", require("./routes/adminRoutes"));
 app.use("/api/customers", require("./routes/customerRoutes"));
 app.use("/api/accounts", require("./routes/accountRoutes"));
 app.use("/api/transactions", require("./routes/transactionRoutes"));
+app.use("/api/beneficiaries", require("./routes/beneficiaryRoutes"));
+app.use("/api/notifications", require("./routes/notificationRoutes"));
+app.use("/api/loans", require("./routes/loanRoutes"));
+app.use("/api/fixed-deposits", require("./routes/fixedDepositRoutes"));
+app.use("/api/reports", require("./routes/reportRoutes"));
 
 app.get("/", (req, res) => {
 
