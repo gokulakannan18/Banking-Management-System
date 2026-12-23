@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
   Users, CreditCard, RefreshCw, Search, ShieldCheck,
-  CheckCircle2, XCircle, Plus, LockKeyhole, Ban
+  CheckCircle2, XCircle, Plus, LockKeyhole, Ban,
+  ArrowLeftRight, ArrowDownLeft, ArrowUpRight, FileText
 } from 'lucide-react'
 import {
   getAllCustomers,
@@ -9,13 +10,39 @@ import {
   updateCustomerKyc,
   getMyAccounts,
   createBankAccount,
-  updateAccountStatus
+  updateAccountStatus,
+  getTransactions,
+  getTransactionReceipt,
+  getStatementPreview,
+  downloadStatementCsv
 } from './api'
+import {
+  TransactionFilterBar,
+  ReceiptModal,
+  StatementModal,
+  triggerBlobDownload
+} from './TransactionTools'
+
+const DEFAULT_STAFF_TX_FILTERS = {
+  search: '',
+  accountId: '',
+  type: '',
+  direction: '',
+  startDate: '',
+  endDate: '',
+  minAmount: '',
+  maxAmount: '',
+  sort: 'newest'
+}
 
 export default function StaffManagement({ forcedTab }) {
   const [activeTab, setActiveTab] = useState(forcedTab || 'customers')
   const [customers, setCustomers] = useState([])
   const [accounts, setAccounts] = useState([])
+  const [transactions, setTransactions] = useState([])
+  const [txTotalCount, setTxTotalCount] = useState(0)
+  const [txSummary, setTxSummary] = useState(null)
+  const [txFilters, setTxFilters] = useState(DEFAULT_STAFF_TX_FILTERS)
   const [search, setSearch] = useState('')
   const [kycFilter, setKycFilter] = useState('')
   const [accountStatusFilter, setAccountStatusFilter] = useState('')
@@ -25,6 +52,8 @@ export default function StaffManagement({ forcedTab }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [activeReceipt, setActiveReceipt] = useState(null)
+  const [activeStatement, setActiveStatement] = useState(null)
 
   const [showOpenForm, setShowOpenForm] = useState(false)
   const [openForm, setOpenForm] = useState({
@@ -39,16 +68,20 @@ export default function StaffManagement({ forcedTab }) {
     if (forcedTab) setActiveTab(forcedTab)
   }, [forcedTab])
 
-  async function loadAll() {
+  async function loadAll(nextTxFilters = txFilters) {
     setLoading(true)
     setError('')
     try {
-      const [custRes, accRes] = await Promise.all([
+      const [custRes, accRes, txRes] = await Promise.all([
         getAllCustomers({ search: search.trim(), kycStatus: kycFilter }),
-        getMyAccounts({ status: accountStatusFilter })
+        getMyAccounts({ status: accountStatusFilter }),
+        getTransactions(nextTxFilters)
       ])
       setCustomers(custRes.customers || [])
       setAccounts(accRes.accounts || [])
+      setTransactions(txRes.transactions || [])
+      setTxTotalCount(txRes.totalCount ?? (txRes.transactions || []).length)
+      setTxSummary(txRes.summary || null)
     } catch (err) {
       setError(err.message || 'Unable to load customer and account records.')
     } finally {
@@ -130,16 +163,80 @@ export default function StaffManagement({ forcedTab }) {
     }
   }
 
+  async function handleApplyTxFilters(nextFilters = txFilters) {
+    setBusy(true)
+    setError('')
+    try {
+      const txRes = await getTransactions(nextFilters)
+      setTransactions(txRes.transactions || [])
+      setTxTotalCount(txRes.totalCount ?? (txRes.transactions || []).length)
+      setTxSummary(txRes.summary || null)
+    } catch (err) {
+      setError(err.message || 'Unable to filter transactions.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleResetTxFilters() {
+    setTxFilters(DEFAULT_STAFF_TX_FILTERS)
+    await handleApplyTxFilters(DEFAULT_STAFF_TX_FILTERS)
+  }
+
+  async function handleInspectAccountLedger(accountId) {
+    const next = { ...DEFAULT_STAFF_TX_FILTERS, accountId }
+    setTxFilters(next)
+    setActiveTab('transactions')
+    await handleApplyTxFilters(next)
+  }
+
+  async function handleViewReceipt(txId) {
+    setError('')
+    try {
+      const res = await getTransactionReceipt(txId)
+      setActiveReceipt(res.receipt)
+    } catch (err) {
+      setError(err.message || 'Unable to load receipt.')
+    }
+  }
+
+  async function handleDownloadCsv() {
+    setBusy(true)
+    setError('')
+    try {
+      const { blob, filename } = await downloadStatementCsv(txFilters)
+      triggerBlobDownload(blob, filename)
+      setMessage(`Statement downloaded (${filename}).`)
+    } catch (err) {
+      setError(err.message || 'Unable to download statement.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handlePreviewStatement() {
+    setBusy(true)
+    setError('')
+    try {
+      const res = await getStatementPreview(txFilters)
+      setActiveStatement(res.statement)
+    } catch (err) {
+      setError(err.message || 'Unable to generate statement preview.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <section className="customer-management">
       <div className="customer-heading">
         <div>
           <span className="form-kicker">OPERATIONS CONSOLE</span>
-          <h2>Customer Profiles, KYC & Account Management</h2>
-          <p>Review customer profiles, verify KYC documents, and manage bank accounts.</p>
+          <h2>Customer Profiles, KYC, Accounts &amp; Ledger</h2>
+          <p>Review customer profiles, verify KYC documents, manage bank accounts, and inspect transactions.</p>
         </div>
 
-        <button type="button" className="refresh-btn" onClick={loadAll}>
+        <button type="button" className="refresh-btn" onClick={() => loadAll()}>
           <RefreshCw size={16} /> Refresh
         </button>
       </div>
@@ -153,7 +250,7 @@ export default function StaffManagement({ forcedTab }) {
           className={activeTab === 'customers' ? 'active' : ''}
           onClick={() => setActiveTab('customers')}
         >
-          <Users size={17} /> Customers & KYC ({customers.length})
+          <Users size={17} /> Customers &amp; KYC ({customers.length})
         </button>
         <button
           type="button"
@@ -161,6 +258,13 @@ export default function StaffManagement({ forcedTab }) {
           onClick={() => setActiveTab('accounts')}
         >
           <CreditCard size={17} /> Bank Accounts ({accounts.length})
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'transactions' ? 'active' : ''}
+          onClick={() => setActiveTab('transactions')}
+        >
+          <ArrowLeftRight size={17} /> Transactions ({txTotalCount})
         </button>
       </div>
 
@@ -326,7 +430,7 @@ export default function StaffManagement({ forcedTab }) {
             </div>
           )}
         </div>
-      ) : (
+      ) : activeTab === 'accounts' ? (
         <div>
           <div className="toolbar-row">
             <select
@@ -454,6 +558,13 @@ export default function StaffManagement({ forcedTab }) {
                     </td>
                     <td>
                       <div className="btn-row">
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          onClick={() => handleInspectAccountLedger(account._id)}
+                        >
+                          <FileText size={14} /> Ledger
+                        </button>
                         {account.status !== 'active' && account.status !== 'closed' && (
                           <button
                             type="button"
@@ -492,7 +603,88 @@ export default function StaffManagement({ forcedTab }) {
             </table>
           </div>
         </div>
+      ) : (
+        <div>
+          <TransactionFilterBar
+            filters={txFilters}
+            onChange={setTxFilters}
+            onApply={() => handleApplyTxFilters(txFilters)}
+            onReset={handleResetTxFilters}
+            accounts={accounts}
+            summary={txSummary}
+            totalCount={txTotalCount}
+            onDownloadCsv={handleDownloadCsv}
+            onPreviewStatement={handlePreviewStatement}
+            busy={busy}
+          />
+
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Reference</th>
+                  <th>Account</th>
+                  <th>Type</th>
+                  <th>Description</th>
+                  <th>Amount</th>
+                  <th>Balance After</th>
+                  <th>Receipt</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.length === 0 ? (
+                  <tr>
+                    <td colSpan="8" className="empty-cell">No transactions matched your filters.</td>
+                  </tr>
+                ) : transactions.map(tx => (
+                  <tr key={tx._id}>
+                    <td>{new Date(tx.createdAt).toLocaleString()}</td>
+                    <td><strong>{tx.referenceId}</strong></td>
+                    <td>
+                      {tx.account?.accountNumber || '—'}
+                      {tx.relatedAccount?.accountNumber && (
+                        <div className="cell-sub">
+                          {tx.direction === 'debit' ? 'To: ' : 'From: '}{tx.relatedAccount.accountNumber}
+                        </div>
+                      )}
+                    </td>
+                    <td className="capitalize">
+                      <span className={`tx-badge ${tx.direction === 'credit' ? 'tx-credit' : 'tx-debit'}`}>
+                        {tx.direction === 'credit' ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />}
+                        {tx.type}
+                      </span>
+                    </td>
+                    <td>{tx.description || '—'}</td>
+                    <td>
+                      <strong className={tx.direction === 'credit' ? 'text-credit' : 'text-debit'}>
+                        {tx.direction === 'credit' ? '+' : '-'}{tx.currency} {Number(tx.amount).toFixed(2)}
+                      </strong>
+                    </td>
+                    <td>{tx.currency} {Number(tx.balanceAfter).toFixed(2)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => handleViewReceipt(tx._id)}
+                      >
+                        <FileText size={14} /> Receipt
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
+
+      <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />
+      <StatementModal
+        statement={activeStatement}
+        onDownloadCsv={handleDownloadCsv}
+        onClose={() => setActiveStatement(null)}
+      />
     </section>
   )
 }

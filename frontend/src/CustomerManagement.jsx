@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import {
   UserRound, CreditCard, Plus, Save, X, RefreshCw,
   ShieldCheck, MapPin, Building2, ArrowLeftRight,
-  ArrowDownLeft, ArrowUpRight
+  ArrowDownLeft, ArrowUpRight, Users, Star, Trash2,
+  Pencil, Send, CheckCircle2, FileText
 } from 'lucide-react'
 
 import {
@@ -13,15 +14,45 @@ import {
   getTransactions,
   depositToAccount,
   withdrawFromAccount,
-  transferFunds
+  transferFunds,
+  lookupAccountNumber,
+  getBeneficiaries,
+  createBeneficiary,
+  updateBeneficiary,
+  deleteBeneficiary,
+  getTransactionReceipt,
+  getStatementPreview,
+  downloadStatementCsv
 } from './api'
+import {
+  TransactionFilterBar,
+  ReceiptModal,
+  StatementModal,
+  triggerBlobDownload
+} from './TransactionTools'
+
+const DEFAULT_TX_FILTERS = {
+  search: '',
+  accountId: '',
+  type: '',
+  direction: '',
+  startDate: '',
+  endDate: '',
+  minAmount: '',
+  maxAmount: '',
+  sort: 'newest'
+}
 
 export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
   const [activeTab, setActiveTab] = useState(forcedTab || 'profile')
   const [profile, setProfile] = useState(null)
   const [form, setForm] = useState({})
   const [accounts, setAccounts] = useState([])
+  const [beneficiaries, setBeneficiaries] = useState([])
   const [transactions, setTransactions] = useState([])
+  const [txTotalCount, setTxTotalCount] = useState(0)
+  const [txSummary, setTxSummary] = useState(null)
+  const [txFilters, setTxFilters] = useState(DEFAULT_TX_FILTERS)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [showAccountForm, setShowAccountForm] = useState(false)
@@ -36,26 +67,52 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
   })
 
   const [txType, setTxType] = useState('deposit')
+  const [transferMode, setTransferMode] = useState('beneficiary')
   const [txForm, setTxForm] = useState({
     accountId: '',
+    beneficiaryId: '',
+    toAccountId: '',
     toAccountNumber: '',
     amount: '',
     description: ''
   })
+  const [verifiedRecipient, setVerifiedRecipient] = useState(null)
+
+  const [benSearch, setBenSearch] = useState('')
+  const [benForm, setBenForm] = useState({
+    nickname: '',
+    accountNumber: '',
+    bankName: 'Northstar Bank',
+    isFavorite: false
+  })
+  const [benLookup, setBenLookup] = useState(null)
+  const [editingBenId, setEditingBenId] = useState(null)
+  const [editingNickname, setEditingNickname] = useState('')
+
+  const [activeReceipt, setActiveReceipt] = useState(null)
+  const [activeStatement, setActiveStatement] = useState(null)
 
   useEffect(() => {
     if (forcedTab) setActiveTab(forcedTab)
   }, [forcedTab])
 
-  async function loadData() {
+  async function loadTransactionsOnly(filters = txFilters) {
+    const txData = await getTransactions(filters)
+    setTransactions(txData.transactions || [])
+    setTxTotalCount(txData.totalCount ?? (txData.transactions || []).length)
+    setTxSummary(txData.summary || null)
+  }
+
+  async function loadData(filters = txFilters) {
     setLoading(true)
     setError('')
 
     try {
-      const [profileData, accountData, txData] = await Promise.all([
+      const [profileData, accountData, txData, benData] = await Promise.all([
         getCustomerProfile(),
         getMyAccounts(),
-        getTransactions()
+        getTransactions(filters),
+        getBeneficiaries()
       ])
 
       setProfile(profileData.profile || {})
@@ -78,7 +135,10 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
 
       const loadedAccounts = accountData.accounts || []
       setAccounts(loadedAccounts)
+      setBeneficiaries(benData.beneficiaries || [])
       setTransactions(txData.transactions || [])
+      setTxTotalCount(txData.totalCount ?? (txData.transactions || []).length)
+      setTxSummary(txData.summary || null)
 
       const firstActive = loadedAccounts.find(a => a.status === 'active')
       if (firstActive && !txForm.accountId) {
@@ -164,6 +224,99 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
     }
   }
 
+  async function handleVerifyRecipient(rawNumber, target) {
+    setError('')
+    try {
+      const res = await lookupAccountNumber(rawNumber)
+      if (target === 'beneficiary') {
+        setBenLookup(res.account)
+      } else {
+        setVerifiedRecipient(res.account)
+      }
+    } catch (err) {
+      if (target === 'beneficiary') setBenLookup(null)
+      else setVerifiedRecipient(null)
+      setError(err.message || 'Unable to verify account number.')
+    }
+  }
+
+  async function handleAddBeneficiary(e) {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const res = await createBeneficiary(benForm)
+      setMessage(res.message || 'Beneficiary added.')
+      setBenForm({ nickname: '', accountNumber: '', bankName: 'Northstar Bank', isFavorite: false })
+      setBenLookup(null)
+      const benData = await getBeneficiaries({ search: benSearch })
+      setBeneficiaries(benData.beneficiaries || [])
+    } catch (err) {
+      setError(err.message || 'Unable to add beneficiary.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleToggleFavorite(ben) {
+    setError('')
+    try {
+      await updateBeneficiary(ben._id, { isFavorite: !ben.isFavorite })
+      const benData = await getBeneficiaries({ search: benSearch })
+      setBeneficiaries(benData.beneficiaries || [])
+    } catch (err) {
+      setError(err.message || 'Unable to update beneficiary.')
+    }
+  }
+
+  async function handleSaveNickname(benId) {
+    setSaving(true)
+    setError('')
+    try {
+      const res = await updateBeneficiary(benId, { nickname: editingNickname })
+      setMessage(res.message || 'Beneficiary updated.')
+      setEditingBenId(null)
+      setEditingNickname('')
+      const benData = await getBeneficiaries({ search: benSearch })
+      setBeneficiaries(benData.beneficiaries || [])
+    } catch (err) {
+      setError(err.message || 'Unable to update nickname.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDeleteBeneficiary(benId) {
+    setSaving(true)
+    setError('')
+    setMessage('')
+    try {
+      const res = await deleteBeneficiary(benId)
+      setMessage(res.message || 'Beneficiary removed.')
+      const benData = await getBeneficiaries({ search: benSearch })
+      setBeneficiaries(benData.beneficiaries || [])
+    } catch (err) {
+      setError(err.message || 'Unable to delete beneficiary.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function handleStartTransferToBeneficiary(ben) {
+    setTxType('transfer')
+    setTransferMode('beneficiary')
+    setTxForm(prev => ({
+      ...prev,
+      beneficiaryId: ben._id,
+      toAccountNumber: '',
+      toAccountId: '',
+      description: prev.description || `Transfer to ${ben.nickname}`
+    }))
+    setActiveTab('transactions')
+  }
+
   async function handleTransactionSubmit(e) {
     e.preventDefault()
     setSaving(true)
@@ -186,19 +339,81 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
           description: txForm.description || 'Cash withdrawal'
         })
       } else {
-        result = await transferFunds({
+        const transferPayload = {
           fromAccountId: txForm.accountId,
-          toAccountNumber: txForm.toAccountNumber,
           amount,
           description: txForm.description || 'Fund transfer'
-        })
+        }
+        if (transferMode === 'beneficiary') {
+          transferPayload.beneficiaryId = txForm.beneficiaryId
+        } else if (transferMode === 'own') {
+          transferPayload.toAccountId = txForm.toAccountId
+        } else {
+          transferPayload.toAccountNumber = txForm.toAccountNumber
+        }
+        result = await transferFunds(transferPayload)
       }
 
       setMessage(result.message || 'Transaction completed.')
-      setTxForm(prev => ({ ...prev, toAccountNumber: '', amount: '', description: '' }))
+      setTxForm(prev => ({ ...prev, toAccountNumber: '', toAccountId: '', beneficiaryId: '', amount: '', description: '' }))
+      setVerifiedRecipient(null)
       await loadData()
     } catch (err) {
       setError(err.message || 'Transaction failed.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleApplyTxFilters(nextFilters = txFilters) {
+    setSaving(true)
+    setError('')
+    try {
+      await loadTransactionsOnly(nextFilters)
+    } catch (err) {
+      setError(err.message || 'Unable to filter transactions.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleResetTxFilters() {
+    setTxFilters(DEFAULT_TX_FILTERS)
+    await handleApplyTxFilters(DEFAULT_TX_FILTERS)
+  }
+
+  async function handleViewReceipt(txId) {
+    setError('')
+    try {
+      const res = await getTransactionReceipt(txId)
+      setActiveReceipt(res.receipt)
+    } catch (err) {
+      setError(err.message || 'Unable to load transaction receipt.')
+    }
+  }
+
+  async function handleDownloadCsv() {
+    setSaving(true)
+    setError('')
+    try {
+      const { blob, filename } = await downloadStatementCsv(txFilters)
+      triggerBlobDownload(blob, filename)
+      setMessage(`Statement downloaded (${filename}).`)
+    } catch (err) {
+      setError(err.message || 'Unable to download statement.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handlePreviewStatement() {
+    setSaving(true)
+    setError('')
+    try {
+      const res = await getStatementPreview(txFilters)
+      setActiveStatement(res.statement)
+    } catch (err) {
+      setError(err.message || 'Unable to generate statement preview.')
     } finally {
       setSaving(false)
     }
@@ -210,17 +425,27 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
 
   const kycStatus = profile?.kycStatus || 'pending'
   const activeAccounts = accounts.filter(a => a.status === 'active')
+  const otherOwnActiveAccounts = activeAccounts.filter(a => a._id !== txForm.accountId)
+  const filteredBeneficiaries = beneficiaries.filter(ben => {
+    const q = benSearch.trim().toLowerCase()
+    if (!q) return true
+    return (
+      ben.nickname?.toLowerCase().includes(q) ||
+      ben.recipientName?.toLowerCase().includes(q) ||
+      ben.accountNumber?.toLowerCase().includes(q)
+    )
+  })
 
   return (
     <section className="customer-management">
       <div className="customer-heading">
         <div>
           <span className="form-kicker">CUSTOMER SERVICES</span>
-          <h2>Profile & Account Management</h2>
-          <p>Manage your personal information, bank accounts, balances, and transactions.</p>
+          <h2>Profile, Accounts &amp; Payments</h2>
+          <p>Manage your profile, bank accounts, beneficiaries, transfers, and downloadable statements.</p>
         </div>
 
-        <button type="button" className="refresh-btn" onClick={loadData}>
+        <button type="button" className="refresh-btn" onClick={() => loadData()}>
           <RefreshCw size={16} /> Refresh
         </button>
       </div>
@@ -247,10 +472,18 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
 
         <button
           type="button"
+          className={activeTab === 'beneficiaries' ? 'active' : ''}
+          onClick={() => setActiveTab('beneficiaries')}
+        >
+          <Users size={17} /> Beneficiaries ({beneficiaries.length})
+        </button>
+
+        <button
+          type="button"
           className={activeTab === 'transactions' ? 'active' : ''}
           onClick={() => setActiveTab('transactions')}
         >
-          <ArrowLeftRight size={17} /> Balance & Transactions
+          <ArrowLeftRight size={17} /> Balance &amp; Transactions
         </button>
       </div>
 
@@ -505,6 +738,176 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
         </div>
       )}
 
+      {activeTab === 'beneficiaries' && (
+        <div>
+          <form className="management-panel account-form" onSubmit={handleAddBeneficiary}>
+            <div className="management-panel-heading">
+              <div>
+                <h3>Add Beneficiary</h3>
+                <p>Save trusted Northstar accounts for fast, error-free fund transfers.</p>
+              </div>
+            </div>
+
+            <div className="management-grid">
+              <label>
+                Nickname
+                <input
+                  value={benForm.nickname}
+                  onChange={e => setBenForm({ ...benForm, nickname: e.target.value })}
+                  placeholder="e.g. Mom Savings, Rent"
+                  minLength={2}
+                  required
+                />
+              </label>
+
+              <label>
+                Destination Account Number
+                <div className="inline-input-action">
+                  <input
+                    value={benForm.accountNumber}
+                    onChange={e => {
+                      setBenForm({ ...benForm, accountNumber: e.target.value })
+                      setBenLookup(null)
+                    }}
+                    placeholder="e.g. NS1234567890"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => handleVerifyRecipient(benForm.accountNumber, 'beneficiary')}
+                  >
+                    Verify
+                  </button>
+                </div>
+              </label>
+
+              <label>
+                Bank Name
+                <input
+                  value={benForm.bankName}
+                  onChange={e => setBenForm({ ...benForm, bankName: e.target.value })}
+                />
+              </label>
+
+              <label className="checkbox-label">
+                <span>Priority</span>
+                <div className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={benForm.isFavorite}
+                    onChange={e => setBenForm({ ...benForm, isFavorite: e.target.checked })}
+                  />
+                  <span>Mark as favorite beneficiary</span>
+                </div>
+              </label>
+            </div>
+
+            {benLookup && (
+              <div className="alert success" style={{ marginBottom: 14 }}>
+                <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                Verified: <strong>{benLookup.holderName}</strong> · {benLookup.accountNumber} ({benLookup.accountType}, {benLookup.currency})
+              </div>
+            )}
+
+            <button type="submit" className="primary-btn" disabled={saving}>
+              <Plus size={16} /> {saving ? 'Saving...' : 'Save Beneficiary'}
+            </button>
+          </form>
+
+          <div className="toolbar-row">
+            <div className="search-box">
+              <Users size={16} />
+              <input
+                value={benSearch}
+                onChange={e => setBenSearch(e.target.value)}
+                placeholder="Filter saved beneficiaries by nickname, name, or account number..."
+              />
+            </div>
+          </div>
+
+          {filteredBeneficiaries.length === 0 ? (
+            <div className="empty-accounts">
+              <Users size={35} />
+              <h3>No saved beneficiaries</h3>
+              <p>Add a recipient account above to transfer funds in one click.</p>
+            </div>
+          ) : (
+            <div className="beneficiary-grid">
+              {filteredBeneficiaries.map(ben => (
+                <article className="beneficiary-card" key={ben._id}>
+                  <div className="beneficiary-card-top">
+                    <div>
+                      {editingBenId === ben._id ? (
+                        <div className="btn-row">
+                          <input
+                            className="filter-select"
+                            value={editingNickname}
+                            onChange={e => setEditingNickname(e.target.value)}
+                          />
+                          <button type="button" className="primary-btn" onClick={() => handleSaveNickname(ben._id)}>
+                            Save
+                          </button>
+                          <button type="button" className="secondary-btn" onClick={() => setEditingBenId(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <h4>{ben.nickname}</h4>
+                          <span className="cell-sub">{ben.recipientName} · {ben.bankName}</span>
+                        </>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={`icon-btn star-btn ${ben.isFavorite ? 'starred' : ''}`}
+                      title={ben.isFavorite ? 'Remove favorite' : 'Mark favorite'}
+                      onClick={() => handleToggleFavorite(ben)}
+                    >
+                      <Star size={17} fill={ben.isFavorite ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+
+                  <div className="beneficiary-meta">
+                    <strong>{ben.accountNumber}</strong>
+                    <span className="role-chip capitalize">{(ben.accountType || 'account').replace('_', ' ')} · {ben.currency}</span>
+                  </div>
+
+                  <div className="btn-row">
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      onClick={() => handleStartTransferToBeneficiary(ben)}
+                    >
+                      <Send size={14} /> Send Money
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => {
+                        setEditingBenId(ben._id)
+                        setEditingNickname(ben.nickname)
+                      }}
+                    >
+                      <Pencil size={14} /> Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-btn"
+                      disabled={saving}
+                      onClick={() => handleDeleteBeneficiary(ben._id)}
+                    >
+                      <Trash2 size={14} /> Remove
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'transactions' && (
         <div>
           {activeAccounts.length === 0 ? (
@@ -518,7 +921,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
               <div className="management-panel-heading">
                 <div>
                   <h3>Move Funds</h3>
-                  <p>Deposit, withdraw, or transfer funds between active accounts.</p>
+                  <p>Deposit, withdraw, or transfer between your accounts, beneficiaries, or any active account.</p>
                 </div>
                 <div className="btn-row">
                   {['deposit', 'withdraw', 'transfer'].map(mode => (
@@ -533,6 +936,32 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
                   ))}
                 </div>
               </div>
+
+              {txType === 'transfer' && (
+                <div className="btn-row" style={{ marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    className={transferMode === 'beneficiary' ? 'primary-btn' : 'secondary-btn'}
+                    onClick={() => setTransferMode('beneficiary')}
+                  >
+                    Saved Beneficiary
+                  </button>
+                  <button
+                    type="button"
+                    className={transferMode === 'own' ? 'primary-btn' : 'secondary-btn'}
+                    onClick={() => setTransferMode('own')}
+                  >
+                    My Other Account
+                  </button>
+                  <button
+                    type="button"
+                    className={transferMode === 'manual' ? 'primary-btn' : 'secondary-btn'}
+                    onClick={() => setTransferMode('manual')}
+                  >
+                    Account Number
+                  </button>
+                </div>
+              )}
 
               <div className="management-grid">
                 <label>
@@ -551,15 +980,63 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
                   </select>
                 </label>
 
-                {txType === 'transfer' && (
+                {txType === 'transfer' && transferMode === 'beneficiary' && (
+                  <label>
+                    Select Beneficiary
+                    <select
+                      value={txForm.beneficiaryId}
+                      onChange={e => setTxForm({ ...txForm, beneficiaryId: e.target.value })}
+                      required
+                    >
+                      <option value="">Choose saved beneficiary...</option>
+                      {beneficiaries.map(ben => (
+                        <option key={ben._id} value={ben._id}>
+                          {ben.isFavorite ? '★ ' : ''}{ben.nickname} — {ben.accountNumber} ({ben.recipientName}, {ben.currency})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                {txType === 'transfer' && transferMode === 'own' && (
+                  <label>
+                    To My Account
+                    <select
+                      value={txForm.toAccountId}
+                      onChange={e => setTxForm({ ...txForm, toAccountId: e.target.value })}
+                      required
+                    >
+                      <option value="">Select destination account...</option>
+                      {otherOwnActiveAccounts.map(acc => (
+                        <option key={acc._id} value={acc._id}>
+                          {acc.accountNumber} ({acc.accountType}) — {acc.currency} {Number(acc.balance).toFixed(2)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                {txType === 'transfer' && transferMode === 'manual' && (
                   <label>
                     Destination Account Number
-                    <input
-                      value={txForm.toAccountNumber}
-                      onChange={e => setTxForm({ ...txForm, toAccountNumber: e.target.value })}
-                      placeholder="e.g. NS1234567890"
-                      required
-                    />
+                    <div className="inline-input-action">
+                      <input
+                        value={txForm.toAccountNumber}
+                        onChange={e => {
+                          setTxForm({ ...txForm, toAccountNumber: e.target.value })
+                          setVerifiedRecipient(null)
+                        }}
+                        placeholder="e.g. NS1234567890"
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => handleVerifyRecipient(txForm.toAccountNumber, 'transfer')}
+                      >
+                        Verify
+                      </button>
+                    </div>
                   </label>
                 )}
 
@@ -586,11 +1063,30 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
                 </label>
               </div>
 
+              {txType === 'transfer' && transferMode === 'manual' && verifiedRecipient && (
+                <div className="alert success" style={{ marginBottom: 14 }}>
+                  Recipient verified: <strong>{verifiedRecipient.holderName}</strong> · {verifiedRecipient.accountNumber} ({verifiedRecipient.accountType}, {verifiedRecipient.currency})
+                </div>
+              )}
+
               <button className="primary-btn" type="submit" disabled={saving}>
                 {saving ? 'Processing...' : `Submit ${txType}`}
               </button>
             </form>
           )}
+
+          <TransactionFilterBar
+            filters={txFilters}
+            onChange={setTxFilters}
+            onApply={() => handleApplyTxFilters(txFilters)}
+            onReset={handleResetTxFilters}
+            accounts={accounts}
+            summary={txSummary}
+            totalCount={txTotalCount}
+            onDownloadCsv={handleDownloadCsv}
+            onPreviewStatement={handlePreviewStatement}
+            busy={saving}
+          />
 
           <div className="table-wrap">
             <table className="data-table">
@@ -600,32 +1096,51 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
                   <th>Reference</th>
                   <th>Account</th>
                   <th>Type</th>
+                  <th>Description</th>
                   <th>Amount</th>
                   <th>Balance After</th>
+                  <th>Receipt</th>
                 </tr>
               </thead>
               <tbody>
                 {transactions.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="empty-cell">No transactions yet.</td>
+                    <td colSpan="8" className="empty-cell">No transactions matched your filters.</td>
                   </tr>
                 ) : transactions.map(tx => (
                   <tr key={tx._id}>
                     <td>{new Date(tx.createdAt).toLocaleString()}</td>
                     <td><strong>{tx.referenceId}</strong></td>
-                    <td>{tx.account?.accountNumber || '—'}</td>
+                    <td>
+                      {tx.account?.accountNumber || '—'}
+                      {tx.relatedAccount?.accountNumber && (
+                        <div className="cell-sub">
+                          {tx.direction === 'debit' ? 'To: ' : 'From: '}{tx.relatedAccount.accountNumber}
+                        </div>
+                      )}
+                    </td>
                     <td className="capitalize">
                       <span className={`tx-badge ${tx.direction === 'credit' ? 'tx-credit' : 'tx-debit'}`}>
                         {tx.direction === 'credit' ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />}
                         {tx.type}
                       </span>
                     </td>
+                    <td>{tx.description || '—'}</td>
                     <td>
                       <strong className={tx.direction === 'credit' ? 'text-credit' : 'text-debit'}>
                         {tx.direction === 'credit' ? '+' : '-'}{tx.currency} {Number(tx.amount).toFixed(2)}
                       </strong>
                     </td>
                     <td>{tx.currency} {Number(tx.balanceAfter).toFixed(2)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => handleViewReceipt(tx._id)}
+                      >
+                        <FileText size={14} /> Receipt
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -633,6 +1148,13 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
           </div>
         </div>
       )}
+
+      <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />
+      <StatementModal
+        statement={activeStatement}
+        onDownloadCsv={handleDownloadCsv}
+        onClose={() => setActiveStatement(null)}
+      />
     </section>
   )
 }

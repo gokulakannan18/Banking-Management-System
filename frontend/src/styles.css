@@ -491,3 +491,176 @@
     flex-direction: column;
   }
 }
+
+/* BENEFICIARIES, TRANSACTION FILTERS, RECEIPTS & STATEMENTS */
+
+.inline-input-action {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.inline-input-action input {
+  flex: 1;
+}
+
+.checkbox-label {
+  justify-content: center;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  padding: 10px 0;
+}
+
+.checkbox-row input {
+  width: auto;
+}
+
+.beneficiary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.beneficiary-card {
+  padding: 18px;
+  border: 1px solid #e8edf3;
+  border-radius: 12px;
+  background: #fbfcfe;
+  display: grid;
+  gap: 14px;
+}
+
+.beneficiary-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.beneficiary-card-top h4 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  color: #173247;
+}
+
+.beneficiary-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.star-btn {
+  color: #9aa5aa;
+}
+
+.star-btn.starred {
+  color: #d99b1e;
+}
+
+.filter-panel {
+  margin-bottom: 20px;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.filter-grid label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #344054;
+}
+
+.filter-wide {
+  grid-column: span 2;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-pill {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e4ebf1;
+  background: #fff;
+  display: grid;
+  gap: 4px;
+}
+
+.summary-pill span {
+  font-size: 11px;
+  color: #778397;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.summary-pill strong {
+  font-size: 16px;
+  color: #173247;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(11, 32, 50, 0.52);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(11, 32, 50, 0.25);
+}
+
+.modal-wide {
+  width: min(960px, 100%);
+}
+
+@media (max-width: 900px) {
+  .filter-grid,
+  .summary-strip,
+  .beneficiary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .filter-grid,
+  .summary-strip,
+  .beneficiary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .filter-wide {
+    grid-column: span 1;
+  }
+}
