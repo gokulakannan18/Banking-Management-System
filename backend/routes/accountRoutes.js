@@ -7,13 +7,9 @@ const {
     listAccounts,
     getAccountById,
     getAccountBalance,
-    updateAccountStatus,
-    lookupAccountByNumber
+    updateAccountStatus
 } = require("../controllers/accountController");
-const {
-    getAccountTransactions,
-    getAccountStatement
-} = require("../controllers/transactionController");
+const { getAccountTransactions } = require("../controllers/transactionController");
 
 router.use(protect);
 
@@ -24,7 +20,6 @@ router.get("/", authorizeRoles("customer", "bank_staff", "admin"), listAccounts)
 router.get("/:id", authorizeRoles("customer", "bank_staff", "admin"), getAccountById);
 router.get("/:id/balance", authorizeRoles("customer", "bank_staff", "admin"), getAccountBalance);
 router.get("/:id/transactions", authorizeRoles("customer", "bank_staff", "admin"), getAccountTransactions);
-router.get("/:id/statement", authorizeRoles("customer", "bank_staff", "admin"), getAccountStatement);
 
 router.patch("/:id/status", authorizeRoles("bank_staff", "admin"), updateAccountStatus);
 
