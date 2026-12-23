@@ -46,7 +46,9 @@ exports.updateMyProfile = async (req, res) => {
         }
 
         let parsedDob;
-        if (dateOfBirth !== undefined && dateOfBirth !== null && dateOfBirth !== "") {
+        if (dateOfBirth === "" || dateOfBirth === null) {
+            parsedDob = null;
+        } else if (dateOfBirth !== undefined) {
             parsedDob = new Date(dateOfBirth);
             if (Number.isNaN(parsedDob.getTime())) {
                 return res.status(400).json({
@@ -67,7 +69,7 @@ exports.updateMyProfile = async (req, res) => {
 
         const idChanged =
             (idType !== undefined && idType !== profile.idType) ||
-            (idNumber !== undefined && idNumber.trim() !== profile.idNumber);
+            (idNumber !== undefined && String(idNumber).trim() !== profile.idNumber);
 
         if (phone !== undefined) profile.phone = String(phone).trim();
         if (parsedDob !== undefined) profile.dateOfBirth = parsedDob;

@@ -84,7 +84,7 @@ exports.listUsers = async (req, res) => {
                     message: "isActive filter must be true or false"
                 });
             }
-            filter.isActive = req.query.isActive === "true";
+            filter.isActive = req.query.isActive === "true" ? { $ne: false } : false;
         }
 
         const users = await User.find(filter).sort({ createdAt: -1 });
@@ -184,7 +184,7 @@ exports.updateUserStatus = async (req, res) => {
             });
         }
 
-        const previousStatus = user.isActive;
+        const previousStatus = user.isActive !== false;
         user.isActive = isActive;
         await user.save();
 

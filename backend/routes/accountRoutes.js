@@ -15,6 +15,7 @@ router.use(protect);
 
 router.post("/", authorizeRoles("customer", "bank_staff", "admin"), createAccount);
 
+router.get("/lookup", authorizeRoles("customer", "bank_staff", "admin"), lookupAccountByNumber);
 router.get("/", authorizeRoles("customer", "bank_staff", "admin"), listAccounts);
 router.get("/:id", authorizeRoles("customer", "bank_staff", "admin"), getAccountById);
 router.get("/:id/balance", authorizeRoles("customer", "bank_staff", "admin"), getAccountBalance);

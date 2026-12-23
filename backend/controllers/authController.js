@@ -79,7 +79,7 @@ exports.loginUser = async (req, res) => {
             });
         }
 
-        if (!user.isActive) {
+        if (user.isActive === false) {
             return res.status(403).json({
                 message: "Account is deactivated. Please contact an administrator"
             });
