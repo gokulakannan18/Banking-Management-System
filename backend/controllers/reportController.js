@@ -2,6 +2,15 @@ const Transaction = require("../models/Transaction");
 const BankAccount = require("../models/BankAccount");
 const Loan = require("../models/Loan");
 
+function escapeCsvCell(value) {
+    const str = String(value ?? "");
+    const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+    if (/[",\r\n]/.test(safe)) {
+        return `"${safe.replace(/"/g, '""')}"`;
+    }
+    return safe;
+}
+
 function buildDateFilter(startDate, endDate) {
     if (!startDate && !endDate) {
         return { dateFilter: null };
@@ -219,10 +228,20 @@ exports.exportReportCsv = async (req, res) => {
                 .populate("customer", "name email")
                 .lean();
 
-            const header = "Account Number,Customer,Email,Type,Status,Balance,Currency,Daily Limit,Transfer Limit";
+            const headers = [
+                "Account Number",
+                "Customer",
+                "Email",
+                "Type",
+                "Status",
+                "Balance",
+                "Currency",
+                "Daily Limit",
+                "Transfer Limit"
+            ];
             const rows = accounts.map((acc) => [
                 acc.accountNumber,
-                `"${String(acc.customer?.name || "").replace(/"/g, '""')}"`,
+                acc.customer?.name || "",
                 acc.customer?.email || "",
                 acc.accountType,
                 acc.status,
@@ -230,11 +249,12 @@ exports.exportReportCsv = async (req, res) => {
                 acc.currency,
                 acc.dailyTransactionLimit ?? 10000,
                 acc.dailyTransferLimit ?? 5000
-            ].join(","));
+            ]);
 
+            const csv = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\r\n");
             res.setHeader("Content-Type", "text/csv; charset=utf-8");
             res.setHeader("Content-Disposition", 'attachment; filename="accounts-report.csv"');
-            return res.status(200).send([header, ...rows].join("\n"));
+            return res.status(200).send(csv);
         }
 
         const transactions = await Transaction.find()
@@ -243,7 +263,17 @@ exports.exportReportCsv = async (req, res) => {
             .populate("account", "accountNumber")
             .lean();
 
-        const header = "Date,Reference ID,Account Number,Type,Direction,Amount,Currency,Balance After,Description";
+        const headers = [
+            "Date",
+            "Reference ID",
+            "Account Number",
+            "Type",
+            "Direction",
+            "Amount",
+            "Currency",
+            "Balance After",
+            "Description"
+        ];
         const rows = transactions.map((tx) => [
             new Date(tx.createdAt).toISOString(),
             tx.referenceId,
@@ -253,12 +283,13 @@ exports.exportReportCsv = async (req, res) => {
             Number(tx.amount).toFixed(2),
             tx.currency,
             Number(tx.balanceAfter).toFixed(2),
-            `"${String(tx.description || "").replace(/"/g, '""')}"`
-        ].join(","));
+            tx.description || ""
+        ]);
 
+        const csv = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\r\n");
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader("Content-Disposition", 'attachment; filename="transactions-report.csv"');
-        return res.status(200).send([header, ...rows].join("\n"));
+        return res.status(200).send(csv);
     } catch (error) {
         res.status(500).json({
             message: "Failed to export report"

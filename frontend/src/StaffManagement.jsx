@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import {
   Users, CreditCard, RefreshCw, Search, ShieldCheck,
   CheckCircle2, XCircle, Plus, LockKeyhole, Ban,
-  ArrowLeftRight, ArrowDownLeft, ArrowUpRight, FileText
+  ArrowLeftRight, ArrowDownLeft, ArrowUpRight, FileText,
+  SlidersHorizontal, Landmark, PiggyBank, BarChart3
 } from 'lucide-react'
 import {
   getAllCustomers,
@@ -11,6 +12,7 @@ import {
   getMyAccounts,
   createBankAccount,
   updateAccountStatus,
+  updateAccountLimits,
   getTransactions,
   getTransactionReceipt,
   getStatementPreview,
@@ -22,6 +24,11 @@ import {
   StatementModal,
   triggerBlobDownload
 } from './TransactionTools'
+import {
+  LoansPanel,
+  FixedDepositsPanel,
+  ReportsAndMonitoringPanel
+} from './BankingProducts'
 
 const DEFAULT_STAFF_TX_FILTERS = {
   search: '',
@@ -35,7 +42,7 @@ const DEFAULT_STAFF_TX_FILTERS = {
   sort: 'newest'
 }
 
-export default function StaffManagement({ forcedTab }) {
+export default function StaffManagement({ role = 'bank_staff', forcedTab, onTabChange, onNotifyRefresh }) {
   const [activeTab, setActiveTab] = useState(forcedTab || 'customers')
   const [customers, setCustomers] = useState([])
   const [accounts, setAccounts] = useState([])
@@ -54,6 +61,8 @@ export default function StaffManagement({ forcedTab }) {
   const [error, setError] = useState('')
   const [activeReceipt, setActiveReceipt] = useState(null)
   const [activeStatement, setActiveStatement] = useState(null)
+  const [limitEditAccount, setLimitEditAccount] = useState(null)
+  const [limitForm, setLimitForm] = useState({ dailyTransactionLimit: 10000, dailyTransferLimit: 5000 })
 
   const [showOpenForm, setShowOpenForm] = useState(false)
   const [openForm, setOpenForm] = useState({
@@ -67,6 +76,11 @@ export default function StaffManagement({ forcedTab }) {
   useEffect(() => {
     if (forcedTab) setActiveTab(forcedTab)
   }, [forcedTab])
+
+  function selectTab(tab) {
+    setActiveTab(tab)
+    if (onTabChange) onTabChange(tab)
+  }
 
   async function loadAll(nextTxFilters = txFilters) {
     setLoading(true)
@@ -156,8 +170,38 @@ export default function StaffManagement({ forcedTab }) {
       const res = await updateAccountStatus(accountId, status)
       setMessage(res.message || `Account updated to ${status}.`)
       await loadAll()
+      if (onNotifyRefresh) onNotifyRefresh()
     } catch (err) {
       setError(err.message || 'Unable to update account status.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleOpenLimitsModal(account) {
+    setLimitEditAccount(account)
+    setLimitForm({
+      dailyTransactionLimit: account.dailyTransactionLimit ?? 10000,
+      dailyTransferLimit: account.dailyTransferLimit ?? 5000
+    })
+  }
+
+  async function handleSaveLimits(e) {
+    e.preventDefault()
+    if (!limitEditAccount) return
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const res = await updateAccountLimits(limitEditAccount._id, {
+        dailyTransactionLimit: Number(limitForm.dailyTransactionLimit),
+        dailyTransferLimit: Number(limitForm.dailyTransferLimit)
+      })
+      setMessage(res.message || 'Account limits updated.')
+      setLimitEditAccount(null)
+      await loadAll()
+    } catch (err) {
+      setError(err.message || 'Unable to update account limits.')
     } finally {
       setBusy(false)
     }
@@ -186,7 +230,7 @@ export default function StaffManagement({ forcedTab }) {
   async function handleInspectAccountLedger(accountId) {
     const next = { ...DEFAULT_STAFF_TX_FILTERS, accountId }
     setTxFilters(next)
-    setActiveTab('transactions')
+    selectTab('transactions')
     await handleApplyTxFilters(next)
   }
 
@@ -248,23 +292,44 @@ export default function StaffManagement({ forcedTab }) {
         <button
           type="button"
           className={activeTab === 'customers' ? 'active' : ''}
-          onClick={() => setActiveTab('customers')}
+          onClick={() => selectTab('customers')}
         >
           <Users size={17} /> Customers &amp; KYC ({customers.length})
         </button>
         <button
           type="button"
           className={activeTab === 'accounts' ? 'active' : ''}
-          onClick={() => setActiveTab('accounts')}
+          onClick={() => selectTab('accounts')}
         >
           <CreditCard size={17} /> Bank Accounts ({accounts.length})
         </button>
         <button
           type="button"
           className={activeTab === 'transactions' ? 'active' : ''}
-          onClick={() => setActiveTab('transactions')}
+          onClick={() => selectTab('transactions')}
         >
           <ArrowLeftRight size={17} /> Transactions ({txTotalCount})
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'loans' ? 'active' : ''}
+          onClick={() => selectTab('loans')}
+        >
+          <Landmark size={17} /> Loans
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'fixed_deposits' ? 'active' : ''}
+          onClick={() => selectTab('fixed_deposits')}
+        >
+          <PiggyBank size={17} /> Fixed Deposits
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'reports' ? 'active' : ''}
+          onClick={() => selectTab('reports')}
+        >
+          <BarChart3 size={17} /> Monitoring &amp; Reports
         </button>
       </div>
 
@@ -538,7 +603,7 @@ export default function StaffManagement({ forcedTab }) {
                   <tr key={account._id}>
                     <td>
                       <strong>{account.accountNumber}</strong>
-                      <div className="cell-sub">{account.branchName}</div>
+                      <div className="cell-sub">{account.branchName} · Limits: {account.dailyTransactionLimit ?? 10000}/{account.dailyTransferLimit ?? 5000}</div>
                     </td>
                     <td>
                       <strong>{account.customer?.name || 'Customer'}</strong>
@@ -564,6 +629,13 @@ export default function StaffManagement({ forcedTab }) {
                           onClick={() => handleInspectAccountLedger(account._id)}
                         >
                           <FileText size={14} /> Ledger
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          onClick={() => handleOpenLimitsModal(account)}
+                        >
+                          <SlidersHorizontal size={14} /> Limits
                         </button>
                         {account.status !== 'active' && account.status !== 'closed' && (
                           <button
@@ -602,8 +674,49 @@ export default function StaffManagement({ forcedTab }) {
               </tbody>
             </table>
           </div>
+
+          {limitEditAccount && (
+            <form className="management-panel detail-drawer" onSubmit={handleSaveLimits}>
+              <div className="management-panel-heading">
+                <div>
+                  <h3>Daily Limits — {limitEditAccount.accountNumber}</h3>
+                  <p>{limitEditAccount.customer?.name} ({limitEditAccount.currency})</p>
+                </div>
+                <button type="button" className="secondary-btn" onClick={() => setLimitEditAccount(null)}>
+                  Cancel
+                </button>
+              </div>
+              <div className="management-grid">
+                <label>
+                  Daily Transaction Limit ({limitEditAccount.currency})
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={limitForm.dailyTransactionLimit}
+                    onChange={e => setLimitForm({ ...limitForm, dailyTransactionLimit: e.target.value })}
+                    required
+                  />
+                </label>
+                <label>
+                  Daily Transfer Limit ({limitEditAccount.currency})
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={limitForm.dailyTransferLimit}
+                    onChange={e => setLimitForm({ ...limitForm, dailyTransferLimit: e.target.value })}
+                    required
+                  />
+                </label>
+              </div>
+              <button type="submit" className="primary-btn" disabled={busy}>
+                <SlidersHorizontal size={15} /> {busy ? 'Saving...' : 'Update Limits'}
+              </button>
+            </form>
+          )}
         </div>
-      ) : (
+      ) : activeTab === 'transactions' ? (
         <div>
           <TransactionFilterBar
             filters={txFilters}
@@ -677,6 +790,26 @@ export default function StaffManagement({ forcedTab }) {
             </table>
           </div>
         </div>
+      ) : activeTab === 'loans' ? (
+        <LoansPanel
+          role={role}
+          accounts={accounts}
+          onDataChanged={async () => {
+            await loadAll()
+            if (onNotifyRefresh) onNotifyRefresh()
+          }}
+        />
+      ) : activeTab === 'fixed_deposits' ? (
+        <FixedDepositsPanel
+          role={role}
+          accounts={accounts}
+          onDataChanged={async () => {
+            await loadAll()
+            if (onNotifyRefresh) onNotifyRefresh()
+          }}
+        />
+      ) : (
+        <ReportsAndMonitoringPanel />
       )}
 
       <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />

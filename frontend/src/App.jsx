@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
-  ArrowLeftRight, BadgeCheck, Bell, BriefcaseBusiness, Building2,
-  ChevronRight, CircleHelp, CreditCard, Fingerprint, Landmark,
-  LayoutDashboard, LockKeyhole, LogOut, Menu, ShieldCheck, Sparkles,
-  UserRound, Users, Wallet, X, ClipboardList
+  ArrowLeftRight, BadgeCheck, Banknote, BarChart3, BriefcaseBusiness,
+  Building2, ChevronRight, CircleHelp, CreditCard, Fingerprint, Landmark,
+  LayoutDashboard, LockKeyhole, LogOut, Menu, PiggyBank, ShieldCheck,
+  Sparkles, UserRound, Users, Wallet, X, ClipboardList
 } from 'lucide-react'
 import {
   changePasswordRequest,
@@ -16,6 +16,7 @@ import {
 import CustomerManagement from './CustomerManagement'
 import StaffManagement from './StaffManagement'
 import AdminManagement from './AdminManagement'
+import NotificationBell from './NotificationBell'
 
 const roleNames = {
   customer: 'Customer',
@@ -150,12 +151,17 @@ function Dashboard({ user, onUserUpdate, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [serverMessage, setServerMessage] = useState('Checking your access…')
   const [checking, setChecking] = useState(true)
-  const [activeNav, setActiveNav] = useState('overview')
   const [showPasswordPanel, setShowPasswordPanel] = useState(false)
+  const [notifyRefreshKey, setNotifyRefreshKey] = useState(0)
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' })
   const [pwStatus, setPwStatus] = useState({ msg: '', err: '', busy: false })
   const role = user?.role
   const navigate = useNavigate()
+  const location = useLocation()
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [location.pathname])
 
   useEffect(() => {
     let active = true
@@ -209,27 +215,51 @@ function Dashboard({ user, onUserUpdate, onLogout }) {
 
   const navItems = role === 'customer'
     ? [
-        { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
-        { id: 'profile', icon: <UserRound size={18}/>, label: 'My Profile' },
-        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'My Accounts' },
-        { id: 'beneficiaries', icon: <Users size={18}/>, label: 'Beneficiaries' },
-        { id: 'transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' }
+        { id: 'overview', path: '/dashboard', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
+        { id: 'profile', path: '/dashboard/profile', icon: <UserRound size={18}/>, label: 'My Profile' },
+        { id: 'accounts', path: '/dashboard/accounts', icon: <CreditCard size={18}/>, label: 'My Accounts' },
+        { id: 'beneficiaries', path: '/dashboard/beneficiaries', icon: <Users size={18}/>, label: 'Beneficiaries' },
+        { id: 'transactions', path: '/dashboard/transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' },
+        { id: 'loans', path: '/dashboard/loans', icon: <Banknote size={18}/>, label: 'Loans' },
+        { id: 'fixed_deposits', path: '/dashboard/fixed-deposits', icon: <PiggyBank size={18}/>, label: 'Fixed Deposits' }
       ]
     : role === 'bank_staff'
     ? [
-        { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
-        { id: 'customers', icon: <Users size={18}/>, label: 'Customers & KYC' },
-        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' },
-        { id: 'transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' }
+        { id: 'overview', path: '/dashboard', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
+        { id: 'customers', path: '/dashboard/customers', icon: <Users size={18}/>, label: 'Customers & KYC' },
+        { id: 'accounts', path: '/dashboard/accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' },
+        { id: 'transactions', path: '/dashboard/transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' },
+        { id: 'loans', path: '/dashboard/loans', icon: <Banknote size={18}/>, label: 'Loans' },
+        { id: 'fixed_deposits', path: '/dashboard/fixed-deposits', icon: <PiggyBank size={18}/>, label: 'Fixed Deposits' },
+        { id: 'reports', path: '/dashboard/reports', icon: <BarChart3 size={18}/>, label: 'Monitoring & Reports' }
       ]
     : [
-        { id: 'overview', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
-        { id: 'users', icon: <Users size={18}/>, label: 'Staff & Users' },
-        { id: 'audit', icon: <ClipboardList size={18}/>, label: 'Audit Logs' },
-        { id: 'customers', icon: <UserRound size={18}/>, label: 'Customers & KYC' },
-        { id: 'accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' },
-        { id: 'transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' }
+        { id: 'overview', path: '/dashboard', icon: <LayoutDashboard size={18}/>, label: 'Overview' },
+        { id: 'users', path: '/dashboard/users', icon: <Users size={18}/>, label: 'Staff & Users' },
+        { id: 'audit', path: '/dashboard/audit-logs', icon: <ClipboardList size={18}/>, label: 'Audit Logs' },
+        { id: 'customers', path: '/dashboard/customers', icon: <UserRound size={18}/>, label: 'Customers & KYC' },
+        { id: 'accounts', path: '/dashboard/accounts', icon: <CreditCard size={18}/>, label: 'Bank Accounts' },
+        { id: 'transactions', path: '/dashboard/transactions', icon: <ArrowLeftRight size={18}/>, label: 'Transactions' },
+        { id: 'loans', path: '/dashboard/loans', icon: <Banknote size={18}/>, label: 'Loans' },
+        { id: 'fixed_deposits', path: '/dashboard/fixed-deposits', icon: <PiggyBank size={18}/>, label: 'Fixed Deposits' },
+        { id: 'reports', path: '/dashboard/reports', icon: <BarChart3 size={18}/>, label: 'Monitoring & Reports' }
       ]
+
+  const currentPath = location.pathname.replace(/\/+$/, '') || '/'
+  const activeItem = navItems.find(item => item.path === currentPath)
+
+  if (!activeItem) {
+    return <Navigate to="/dashboard" replace />
+  }
+
+  const activeNav = activeItem.id
+
+  function navigateToSection(sectionId) {
+    const target = navItems.find(item => item.id === sectionId)
+    if (target) {
+      navigate(target.path)
+    }
+  }
 
   return <div className="app-shell">
     <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
@@ -242,7 +272,7 @@ function Dashboard({ user, onUserUpdate, onLogout }) {
             key={item.id}
             className={`nav-item ${activeNav === item.id ? 'selected' : ''}`}
             onClick={() => {
-              setActiveNav(item.id)
+              navigate(item.path)
               setSidebarOpen(false)
             }}
           >
@@ -257,19 +287,16 @@ function Dashboard({ user, onUserUpdate, onLogout }) {
     </aside>
     {sidebarOpen && <button type="button" className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"/>}
     <main className="main-area">
-      <header className="topbar"><button type="button" className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)}><Menu/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{navItems.find(n => n.id === activeNav)?.label || 'Overview'}</strong></div><div className="topbar-right"><span className="secure-pill"><span/> Secure session</span><button type="button" className="icon-btn notification-btn" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">{(user?.name || 'U').slice(0,1).toUpperCase()}</div></div></header>
+      <header className="topbar"><button type="button" className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)}><Menu/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{activeItem.label}</strong></div><div className="topbar-right"><span className="secure-pill"><span/> Secure session</span><NotificationBell refreshKey={notifyRefreshKey} /><div className="top-avatar">{(user?.name || 'U').slice(0,1).toUpperCase()}</div></div></header>
       <div className="dashboard-content">
-        <div className="welcome-row"><div><span className="form-kicker">YOUR NORTHSTAR SPACE</span><h1>Good to see you, {user?.name?.split(' ')[0] || 'there'}.</h1><p>Here’s your secure {roleTitle.toLowerCase()} workspace.</p></div><div className="date-chip"><span className="date-dot"/>{new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div></div>
-        <section className="access-banner"><div className="access-icon">{iconForRole}</div><div className="access-copy"><span>ROLE-BASED ACCESS</span><h3>{roleTitle} workspace</h3><p>{checking ? 'Verifying your permissions with the server…' : serverMessage}</p></div><div className="verified"><BadgeCheck size={17}/>{checking ? 'Verifying' : 'Access checked'}</div></section>
-
         {user?.mustChangePassword && (
-          <div className="alert error" style={{ marginTop: 18 }}>
+          <div className="alert error" style={{ marginBottom: 18 }}>
             Your account uses a temporary password. Please update your password below.
           </div>
         )}
 
         {(showPasswordPanel || user?.mustChangePassword) && (
-          <form className="customer-management" onSubmit={handleChangePassword}>
+          <form className="customer-management" style={{ marginTop: 0, marginBottom: 24 }} onSubmit={handleChangePassword}>
             <div className="management-panel-heading">
               <div>
                 <h3>Change Password</h3>
@@ -308,45 +335,57 @@ function Dashboard({ user, onUserUpdate, onLogout }) {
           </form>
         )}
 
-        <div className="section-title"><div><h2>Your workspace</h2><p>Tools and services available for your account.</p></div><span className="phase-label">ROLE VERIFIED · ACTIVE</span></div>
-        <div className="feature-grid">
-          <FeatureCard icon={<Fingerprint/>} title="Secure access" text="Your session is authenticated using the bank's JWT security service." tag="ACTIVE"/>
-          <FeatureCard icon={<UserRound/>} title="Account identity" text="Your profile and assigned role are retrieved from the banking backend." tag="ACTIVE"/>
-          <FeatureCard icon={<Building2/>} title="Banking services" text="Customer profile, KYC, bank accounts, balances and transactions are live." tag="ACTIVE"/>
-        </div>
-        <div className="bottom-grid">
-          <div className="info-panel"><div className="panel-icon"><ShieldCheck/></div><div><h3>Your access is protected</h3><p>Role permissions are checked by the server. This page does not grant additional privileges to your account.</p></div></div>
-          <div className="account-panel"><span className="panel-overline">SIGNED IN AS</span><strong>{user?.email}</strong><span className="role-chip">{roleTitle}</span></div>
-        </div>
+        {activeNav === 'overview' && (
+          <>
+            <div className="welcome-row"><div><span className="form-kicker">YOUR NORTHSTAR SPACE</span><h1>Good to see you, {user?.name?.split(' ')[0] || 'there'}.</h1><p>Here’s your secure {roleTitle.toLowerCase()} workspace.</p></div><div className="date-chip"><span className="date-dot"/>{new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div></div>
+            <section className="access-banner"><div className="access-icon">{iconForRole}</div><div className="access-copy"><span>ROLE-BASED ACCESS</span><h3>{roleTitle} workspace</h3><p>{checking ? 'Verifying your permissions with the server…' : serverMessage}</p></div><div className="verified"><BadgeCheck size={17}/>{checking ? 'Verifying' : 'Access checked'}</div></section>
+            <div className="section-title"><div><h2>Your workspace</h2><p>Tools and services available for your account.</p></div><span className="phase-label">ROLE VERIFIED · ACTIVE</span></div>
+            <div className="feature-grid">
+              <FeatureCard icon={<Fingerprint/>} title="Secure access" text="Your session is authenticated using the bank's JWT security service." tag="ACTIVE"/>
+              <FeatureCard icon={<UserRound/>} title="Account identity" text="Your profile and assigned role are retrieved from the banking backend." tag="ACTIVE"/>
+              <FeatureCard icon={<Building2/>} title="Banking services" text="Customer profile, KYC, bank accounts, balances and transactions are live." tag="ACTIVE"/>
+            </div>
+            <div className="bottom-grid">
+              <div className="info-panel"><div className="panel-icon"><ShieldCheck/></div><div><h3>Your access is protected</h3><p>Role permissions are checked by the server. This page does not grant additional privileges to your account.</p></div></div>
+              <div className="account-panel"><span className="panel-overline">SIGNED IN AS</span><strong>{user?.email}</strong><span className="role-chip">{roleTitle}</span></div>
+            </div>
+          </>
+        )}
 
-        {role === 'customer' && (
+        {role === 'customer' && activeNav !== 'overview' && (
           <CustomerManagement
             user={user}
-            forcedTab={activeNav === 'overview' ? undefined : activeNav}
+            forcedTab={activeNav}
+            onTabChange={navigateToSection}
             onUserUpdate={onUserUpdate}
+            onNotifyRefresh={() => setNotifyRefreshKey(k => k + 1)}
           />
         )}
 
-        {role === 'bank_staff' && (
+        {role === 'bank_staff' && activeNav !== 'overview' && (
           <StaffManagement
-            forcedTab={activeNav === 'overview' ? undefined : activeNav}
+            role={role}
+            forcedTab={activeNav}
+            onTabChange={navigateToSection}
+            onNotifyRefresh={() => setNotifyRefreshKey(k => k + 1)}
           />
         )}
 
-        {role === 'admin' && (
-          <>
-            {(activeNav === 'overview' || activeNav === 'users' || activeNav === 'audit') && (
-              <AdminManagement
-                currentUser={user}
-                forcedTab={activeNav === 'audit' ? 'audit' : activeNav === 'users' ? 'users' : undefined}
-              />
-            )}
-            {(activeNav === 'overview' || activeNav === 'customers' || activeNav === 'accounts' || activeNav === 'transactions') && (
-              <StaffManagement
-                forcedTab={activeNav === 'accounts' ? 'accounts' : activeNav === 'customers' ? 'customers' : activeNav === 'transactions' ? 'transactions' : undefined}
-              />
-            )}
-          </>
+        {role === 'admin' && (activeNav === 'users' || activeNav === 'audit') && (
+          <AdminManagement
+            currentUser={user}
+            forcedTab={activeNav}
+            onTabChange={tab => navigateToSection(tab === 'audit' ? 'audit' : 'users')}
+          />
+        )}
+
+        {role === 'admin' && ['customers', 'accounts', 'transactions', 'loans', 'fixed_deposits', 'reports'].includes(activeNav) && (
+          <StaffManagement
+            role={role}
+            forcedTab={activeNav}
+            onTabChange={navigateToSection}
+            onNotifyRefresh={() => setNotifyRefreshKey(k => k + 1)}
+          />
         )}
 
         <footer className="dashboard-footer"><span>© 2026 Northstar Banking</span><span>Designed for a clearer banking experience</span></footer>
@@ -370,7 +409,7 @@ export default function App() {
   }
   return <Routes>
     <Route path="/" element={user ? <Navigate to="/dashboard" replace/> : <AuthPage onAuthenticated={setUser}/>}/>
-    <Route path="/dashboard" element={user ? <Dashboard user={user} onUserUpdate={setUser} onLogout={logout}/> : <Navigate to="/" replace/>}/>
+    <Route path="/dashboard/*" element={user ? <Dashboard user={user} onUserUpdate={setUser} onLogout={logout}/> : <Navigate to="/" replace/>}/>
     <Route path="*" element={<Navigate to={user ? '/dashboard' : '/'} replace/>}/>
   </Routes>
 }

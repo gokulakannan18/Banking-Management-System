@@ -1,18 +1,27 @@
 import { useEffect, useState } from 'react'
-import { Users, ClipboardList, UserPlus, RefreshCw } from 'lucide-react'
+import { Users, ClipboardList, UserPlus, RefreshCw, Search, RotateCcw } from 'lucide-react'
 import {
   createAdminUser,
   getAdminUsers,
   updateAdminUserRole,
   updateAdminUserStatus,
-  getAdminAuditLogs
+  getAdminAuditLogs,
+  getAdminDashboardSummary
 } from './api'
 
-export default function AdminManagement({ currentUser, forcedTab }) {
+const DEFAULT_AUDIT_FILTERS = {
+  action: '',
+  startDate: '',
+  endDate: ''
+}
+
+export default function AdminManagement({ currentUser, forcedTab, onTabChange }) {
   const [activeTab, setActiveTab] = useState(forcedTab || 'users')
   const [users, setUsers] = useState([])
   const [logs, setLogs] = useState([])
+  const [summary, setSummary] = useState(null)
   const [roleFilter, setRoleFilter] = useState('')
+  const [auditFilters, setAuditFilters] = useState(DEFAULT_AUDIT_FILTERS)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -29,16 +38,23 @@ export default function AdminManagement({ currentUser, forcedTab }) {
     if (forcedTab) setActiveTab(forcedTab)
   }, [forcedTab])
 
-  async function loadAdminData() {
+  function selectTab(tab) {
+    setActiveTab(tab)
+    if (onTabChange) onTabChange(tab)
+  }
+
+  async function loadAdminData(nextAuditFilters = auditFilters) {
     setLoading(true)
     setError('')
     try {
-      const [usersRes, logsRes] = await Promise.all([
+      const [usersRes, logsRes, summaryRes] = await Promise.all([
         getAdminUsers({ role: roleFilter }),
-        getAdminAuditLogs()
+        getAdminAuditLogs(nextAuditFilters),
+        getAdminDashboardSummary()
       ])
       setUsers(usersRes.users || [])
       setLogs(logsRes.logs || [])
+      setSummary(summaryRes || null)
     } catch (err) {
       setError(err.message || 'Unable to load admin records.')
     } finally {
@@ -102,14 +118,39 @@ export default function AdminManagement({ currentUser, forcedTab }) {
       <div className="customer-heading">
         <div>
           <span className="form-kicker">ADMINISTRATION</span>
-          <h2>Role Access & Staff Management</h2>
-          <p>Provision Bank Staff and Admin accounts, manage roles, and inspect audit logs.</p>
+          <h2>Role Access, Overview &amp; Audit Logs</h2>
+          <p>Monitor bank metrics, provision Bank Staff and Admin accounts, manage roles, and inspect audit logs.</p>
         </div>
 
-        <button type="button" className="refresh-btn" onClick={loadAdminData}>
+        <button type="button" className="refresh-btn" onClick={() => loadAdminData()}>
           <RefreshCw size={16} /> Refresh
         </button>
       </div>
+
+      {summary && (
+        <div className="kpi-grid" style={{ marginBottom: 22 }}>
+          <div className="kpi-card">
+            <span>Users</span>
+            <strong>{(summary.users?.customers || 0) + (summary.users?.bankStaff || 0) + (summary.users?.admins || 0)}</strong>
+            <small>{summary.users?.customers || 0} customers · {summary.users?.bankStaff || 0} staff · {summary.users?.admins || 0} admins</small>
+          </div>
+          <div className="kpi-card">
+            <span>Bank Accounts</span>
+            <strong>{summary.accounts?.totalAccounts || 0}</strong>
+            <small>{summary.accounts?.byStatus?.active || 0} active · {summary.accounts?.byStatus?.pending || 0} pending · {summary.accounts?.byStatus?.frozen || 0} frozen</small>
+          </div>
+          <div className="kpi-card">
+            <span>Total Balance Held</span>
+            <strong className="text-credit">{Number(summary.accounts?.totalBalanceHeld || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+            <small>Across all customer accounts</small>
+          </div>
+          <div className="kpi-card">
+            <span>Pending Reviews &amp; Products</span>
+            <strong>{(summary.kyc?.pendingReviews || 0) + (summary.loans?.pendingApplications || 0)}</strong>
+            <small>{summary.kyc?.pendingReviews || 0} KYC · {summary.loans?.pendingApplications || 0} loans · {summary.fixedDeposits?.activeCount || 0} active FDs</small>
+          </div>
+        </div>
+      )}
 
       {message && <div className="alert success">{message}</div>}
       {error && <div className="alert error">{error}</div>}
@@ -118,14 +159,14 @@ export default function AdminManagement({ currentUser, forcedTab }) {
         <button
           type="button"
           className={activeTab === 'users' ? 'active' : ''}
-          onClick={() => setActiveTab('users')}
+          onClick={() => selectTab('users')}
         >
-          <Users size={17} /> Users & Roles ({users.length})
+          <Users size={17} /> Users &amp; Roles ({users.length})
         </button>
         <button
           type="button"
           className={activeTab === 'audit' ? 'active' : ''}
-          onClick={() => setActiveTab('audit')}
+          onClick={() => selectTab('audit')}
         >
           <ClipboardList size={17} /> Audit Logs ({logs.length})
         </button>
@@ -258,33 +299,90 @@ export default function AdminManagement({ currentUser, forcedTab }) {
           </div>
         </div>
       ) : (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Action</th>
-                <th>Actor</th>
-                <th>Target</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.length === 0 ? (
+        <div>
+          <form
+            className="toolbar-row"
+            onSubmit={e => {
+              e.preventDefault()
+              loadAdminData(auditFilters)
+            }}
+          >
+            <div className="btn-row">
+              <select
+                className="filter-select"
+                value={auditFilters.action}
+                onChange={e => setAuditFilters({ ...auditFilters, action: e.target.value })}
+              >
+                <option value="">All Actions</option>
+                {[
+                  'USER_CREATED', 'ROLE_UPDATED', 'STATUS_UPDATED', 'PASSWORD_CHANGED',
+                  'PROFILE_UPDATED', 'KYC_UPDATED', 'ACCOUNT_CREATED', 'ACCOUNT_STATUS_UPDATED',
+                  'LIMITS_UPDATED', 'TRANSACTION_CREATED', 'BENEFICIARY_ADDED', 'BENEFICIARY_UPDATED',
+                  'BENEFICIARY_DELETED', 'LOAN_APPLIED', 'LOAN_REVIEWED', 'LOAN_REPAID',
+                  'FD_CREATED', 'FD_CLOSED'
+                ].map(act => (
+                  <option key={act} value={act}>{act}</option>
+                ))}
+              </select>
+
+              <input
+                type="date"
+                className="filter-select"
+                value={auditFilters.startDate}
+                onChange={e => setAuditFilters({ ...auditFilters, startDate: e.target.value })}
+              />
+
+              <input
+                type="date"
+                className="filter-select"
+                value={auditFilters.endDate}
+                onChange={e => setAuditFilters({ ...auditFilters, endDate: e.target.value })}
+              />
+
+              <button type="submit" className="secondary-btn" disabled={busy}>
+                <Search size={14} /> Filter
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => {
+                  setAuditFilters(DEFAULT_AUDIT_FILTERS)
+                  loadAdminData(DEFAULT_AUDIT_FILTERS)
+                }}
+              >
+                <RotateCcw size={14} /> Reset
+              </button>
+            </div>
+          </form>
+
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
                 <tr>
-                  <td colSpan="5" className="empty-cell">No audit logs recorded yet.</td>
+                  <th>Time</th>
+                  <th>Action</th>
+                  <th>Actor</th>
+                  <th>Target</th>
+                  <th>Details</th>
                 </tr>
-              ) : logs.map(log => (
-                <tr key={log._id}>
-                  <td>{new Date(log.createdAt).toLocaleString()}</td>
-                  <td><span className="role-chip">{log.action}</span></td>
-                  <td>{log.actor ? `${log.actor.name} (${log.actor.role})` : 'System'}</td>
-                  <td>{log.targetUser ? `${log.targetUser.name} (${log.targetUser.email})` : '—'}</td>
-                  <td className="cell-sub">{JSON.stringify(log.details || {})}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {logs.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" className="empty-cell">No audit logs matched your filters.</td>
+                  </tr>
+                ) : logs.map(log => (
+                  <tr key={log._id}>
+                    <td>{new Date(log.createdAt).toLocaleString()}</td>
+                    <td><span className="role-chip">{log.action}</span></td>
+                    <td>{log.actor ? `${log.actor.name} (${log.actor.role})` : 'System'}</td>
+                    <td>{log.targetUser ? `${log.targetUser.name} (${log.targetUser.email})` : '—'}</td>
+                    <td className="cell-sub">{JSON.stringify(log.details || {})}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </section>

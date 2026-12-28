@@ -3,7 +3,7 @@ import {
   UserRound, CreditCard, Plus, Save, X, RefreshCw,
   ShieldCheck, MapPin, Building2, ArrowLeftRight,
   ArrowDownLeft, ArrowUpRight, Users, Star, Trash2,
-  Pencil, Send, CheckCircle2, FileText
+  Pencil, Send, CheckCircle2, FileText, Landmark, PiggyBank
 } from 'lucide-react'
 
 import {
@@ -30,6 +30,7 @@ import {
   StatementModal,
   triggerBlobDownload
 } from './TransactionTools'
+import { LoansPanel, FixedDepositsPanel } from './BankingProducts'
 
 const DEFAULT_TX_FILTERS = {
   search: '',
@@ -43,7 +44,7 @@ const DEFAULT_TX_FILTERS = {
   sort: 'newest'
 }
 
-export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
+export default function CustomerManagement({ user, forcedTab, onTabChange, onUserUpdate, onNotifyRefresh }) {
   const [activeTab, setActiveTab] = useState(forcedTab || 'profile')
   const [profile, setProfile] = useState(null)
   const [form, setForm] = useState({})
@@ -95,6 +96,11 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
   useEffect(() => {
     if (forcedTab) setActiveTab(forcedTab)
   }, [forcedTab])
+
+  function selectTab(tab) {
+    setActiveTab(tab)
+    if (onTabChange) onTabChange(tab)
+  }
 
   async function loadTransactionsOnly(filters = txFilters) {
     const txData = await getTransactions(filters)
@@ -187,6 +193,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
       }
 
       setMessage(result.message || 'Profile updated successfully.')
+      if (onNotifyRefresh) onNotifyRefresh()
     } catch (err) {
       setError(err.message || 'Unable to save profile.')
     } finally {
@@ -217,6 +224,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
       })
 
       await loadData()
+      if (onNotifyRefresh) onNotifyRefresh()
     } catch (err) {
       setError(err.message || 'Unable to create account.')
     } finally {
@@ -314,7 +322,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
       toAccountId: '',
       description: prev.description || `Transfer to ${ben.nickname}`
     }))
-    setActiveTab('transactions')
+    selectTab('transactions')
   }
 
   async function handleTransactionSubmit(e) {
@@ -358,6 +366,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
       setTxForm(prev => ({ ...prev, toAccountNumber: '', toAccountId: '', beneficiaryId: '', amount: '', description: '' }))
       setVerifiedRecipient(null)
       await loadData()
+      if (onNotifyRefresh) onNotifyRefresh()
     } catch (err) {
       setError(err.message || 'Transaction failed.')
     } finally {
@@ -457,7 +466,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
         <button
           type="button"
           className={activeTab === 'profile' ? 'active' : ''}
-          onClick={() => setActiveTab('profile')}
+          onClick={() => selectTab('profile')}
         >
           <UserRound size={17} /> My Profile
         </button>
@@ -465,7 +474,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
         <button
           type="button"
           className={activeTab === 'accounts' ? 'active' : ''}
-          onClick={() => setActiveTab('accounts')}
+          onClick={() => selectTab('accounts')}
         >
           <CreditCard size={17} /> My Accounts ({accounts.length})
         </button>
@@ -473,7 +482,7 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
         <button
           type="button"
           className={activeTab === 'beneficiaries' ? 'active' : ''}
-          onClick={() => setActiveTab('beneficiaries')}
+          onClick={() => selectTab('beneficiaries')}
         >
           <Users size={17} /> Beneficiaries ({beneficiaries.length})
         </button>
@@ -481,9 +490,25 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
         <button
           type="button"
           className={activeTab === 'transactions' ? 'active' : ''}
-          onClick={() => setActiveTab('transactions')}
+          onClick={() => selectTab('transactions')}
         >
           <ArrowLeftRight size={17} /> Balance &amp; Transactions
+        </button>
+
+        <button
+          type="button"
+          className={activeTab === 'loans' ? 'active' : ''}
+          onClick={() => selectTab('loans')}
+        >
+          <Landmark size={17} /> Loans
+        </button>
+
+        <button
+          type="button"
+          className={activeTab === 'fixed_deposits' ? 'active' : ''}
+          onClick={() => selectTab('fixed_deposits')}
+        >
+          <PiggyBank size={17} /> Fixed Deposits
         </button>
       </div>
 
@@ -721,6 +746,10 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
                       undefined,
                       { minimumFractionDigits: 2, maximumFractionDigits: 2 }
                     )}
+                  </div>
+
+                  <div className="account-limits">
+                    Daily limit: {account.currency} {Number(account.dailyTransactionLimit ?? 10000).toLocaleString()} · Transfer limit: {account.currency} {Number(account.dailyTransferLimit ?? 5000).toLocaleString()}
                   </div>
 
                   <div className="account-card-footer">
@@ -1147,6 +1176,28 @@ export default function CustomerManagement({ user, forcedTab, onUserUpdate }) {
             </table>
           </div>
         </div>
+      )}
+
+      {activeTab === 'loans' && (
+        <LoansPanel
+          role="customer"
+          accounts={accounts}
+          onDataChanged={async () => {
+            await loadData()
+            if (onNotifyRefresh) onNotifyRefresh()
+          }}
+        />
+      )}
+
+      {activeTab === 'fixed_deposits' && (
+        <FixedDepositsPanel
+          role="customer"
+          accounts={accounts}
+          onDataChanged={async () => {
+            await loadData()
+            if (onNotifyRefresh) onNotifyRefresh()
+          }}
+        />
       )}
 
       <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />
