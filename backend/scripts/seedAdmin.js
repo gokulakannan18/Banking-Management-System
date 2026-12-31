@@ -1,6 +1,7 @@
 const path = require("path");
 const dotenv = require("dotenv");
 const mongoose = require("mongoose");
+const { connectWithFallback } = require("../config/db");
 const User = require("../models/User");
 const AuditLog = require("../models/AuditLog");
 
@@ -28,7 +29,7 @@ async function seedAdmin() {
     }
 
     try {
-        await mongoose.connect(mongoUri);
+        await connectWithFallback(mongoUri);
 
         const existingAdmin = await User.findOne({ role: "admin" });
         if (existingAdmin) {

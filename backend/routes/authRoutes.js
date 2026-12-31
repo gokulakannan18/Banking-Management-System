@@ -4,13 +4,21 @@ const {
     registerUser,
     loginUser,
     getProfile,
-    changePassword
+    changePassword,
+    forgotPassword,
+    resetPassword,
+    googleAuthRedirect,
+    googleAuthCallback
 } = require("../controllers/authController");
 const protect = require("../middleware/authMiddleware");
 const authorizeRoles = require("../middleware/roleMiddleware");
 
 router.post("/register", registerUser);
 router.post("/login", loginUser);
+router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
+router.get("/google", googleAuthRedirect);
+router.get("/google/callback", googleAuthCallback);
 
 router.get("/profile", protect, getProfile);
 router.patch("/change-password", protect, changePassword);

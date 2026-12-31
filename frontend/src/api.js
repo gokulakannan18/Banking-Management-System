@@ -63,6 +63,24 @@ export async function changePasswordRequest(currentPassword, newPassword) {
   })
 }
 
+export async function forgotPasswordRequest(email) {
+  return apiRequest('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email })
+  })
+}
+
+export async function resetPasswordRequest(email, code, newPassword) {
+  return apiRequest('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, newPassword })
+  })
+}
+
+export function getGoogleAuthUrl() {
+  return `${API_BASE}/api/auth/google`
+}
+
 export async function getRoleDashboard(role) {
   const paths = {
     customer: '/api/auth/customer-dashboard',

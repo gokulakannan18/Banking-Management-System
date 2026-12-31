@@ -8,10 +8,13 @@ import {
 } from 'lucide-react'
 import {
   changePasswordRequest,
+  forgotPasswordRequest,
+  getGoogleAuthUrl,
   getProfile,
   getRoleDashboard,
   loginRequest,
-  registerRequest
+  registerRequest,
+  resetPasswordRequest
 } from './api'
 import CustomerManagement from './CustomerManagement'
 import StaffManagement from './StaffManagement'
@@ -54,16 +57,38 @@ function AuthLayout({ children }) {
   </main>
 }
 
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/>
+      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/>
+      <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/>
+      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/>
+    </svg>
+  )
+}
+
 function AuthPage({ onAuthenticated }) {
   const [mode, setMode] = useState('login')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [resetCode, setResetCode] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const navigate = useNavigate()
+  const location = useLocation()
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const authError = params.get('authError')
+    if (authError) {
+      setError(authError)
+      navigate('/', { replace: true })
+    }
+  }, [location.search, navigate])
 
   const switchMode = next => {
     setMode(next); setError(''); setSuccess('')
@@ -81,6 +106,45 @@ function AuthPage({ onAuthenticated }) {
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError('Please enter a valid email address.')
+      return
+    }
+
+    if (mode === 'forgot') {
+      setBusy(true)
+      try {
+        const result = await forgotPasswordRequest(email.trim())
+        setSuccess(result.message || 'If an account exists for that email, a reset code has been sent.')
+        setMode('reset')
+        setPassword('')
+      } catch (err) {
+        setError(err.message || 'Unable to send password reset code.')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    if (mode === 'reset') {
+      if (!resetCode.trim()) {
+        setError('Please enter the 6-digit reset code from your email.')
+        return
+      }
+      if (password.length < 8) {
+        setError('Your new password must contain at least 8 characters.')
+        return
+      }
+      setBusy(true)
+      try {
+        const result = await resetPasswordRequest(email.trim(), resetCode.trim(), password)
+        setSuccess(result.message || 'Password reset successful. Please sign in.')
+        setMode('login')
+        setResetCode('')
+        setPassword('')
+      } catch (err) {
+        setError(err.message || 'Unable to reset password.')
+      } finally {
+        setBusy(false)
+      }
       return
     }
 
@@ -123,28 +187,193 @@ function AuthPage({ onAuthenticated }) {
     }
   }
 
+  const headingCopy = mode === 'login'
+    ? {
+        kicker: 'WELCOME BACK',
+        title: 'Sign in to your account',
+        subtitle: 'Enter your details to securely access your banking space.'
+      }
+    : mode === 'register'
+    ? {
+        kicker: 'GET STARTED',
+        title: 'Create your account',
+        subtitle: 'Open your digital banking space in just a few steps.'
+      }
+    : mode === 'forgot'
+    ? {
+        kicker: 'ACCOUNT RECOVERY',
+        title: 'Forgot your password?',
+        subtitle: 'Enter your registered email address and we will email you a 6-digit reset code.'
+      }
+    : {
+        kicker: 'SET NEW PASSWORD',
+        title: 'Reset your password',
+        subtitle: 'Enter the 6-digit code sent to your email along with your new password.'
+      }
+
   return <AuthLayout>
     <div className="form-heading">
-      <span className="form-kicker">{mode === 'login' ? 'WELCOME BACK' : 'GET STARTED'}</span>
-      <h2>{mode === 'login' ? 'Sign in to your account' : 'Create your account'}</h2>
-      <p>{mode === 'login' ? 'Enter your details to securely access your banking space.' : 'Open your digital banking space in just a few steps.'}</p>
+      <span className="form-kicker">{headingCopy.kicker}</span>
+      <h2>{headingCopy.title}</h2>
+      <p>{headingCopy.subtitle}</p>
     </div>
-    <div className="auth-tabs">
-      <button className={mode === 'login' ? 'active' : ''} onClick={() => switchMode('login')} type="button">Sign in</button>
-      <button className={mode === 'register' ? 'active' : ''} onClick={() => switchMode('register')} type="button">Create account</button>
-    </div>
+
+    {(mode === 'login' || mode === 'register') && (
+      <div className="auth-tabs">
+        <button className={mode === 'login' ? 'active' : ''} onClick={() => switchMode('login')} type="button">Sign in</button>
+        <button className={mode === 'register' ? 'active' : ''} onClick={() => switchMode('register')} type="button">Create account</button>
+      </div>
+    )}
+
     <form className="auth-form" onSubmit={handleSubmit}>
-      {mode === 'register' && <label>Full name<div className="input-wrap"><UserRound size={17}/><input value={name} onChange={e => setName(e.target.value)} placeholder="Enter your full name" autoComplete="name" required/></div></label>}
-      <label>Email address<div className="input-wrap"><span className="input-at">@</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required/></div></label>
-      <label>Password<div className="input-wrap"><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter your password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required/><button type="button" className="show-password" onClick={() => setShowPassword(v => !v)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
-      {mode === 'register' && <div className="hint"><ShieldCheck size={14}/> Use at least 8 characters for your password.</div>}
+      {mode === 'register' && (
+        <label>
+          Full name
+          <div className="input-wrap">
+            <UserRound size={17}/>
+            <input value={name} onChange={e => setName(e.target.value)} placeholder="Enter your full name" autoComplete="name" required/>
+          </div>
+        </label>
+      )}
+
+      <label>
+        Email address
+        <div className="input-wrap">
+          <span className="input-at">@</span>
+          <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required/>
+        </div>
+      </label>
+
+      {mode === 'reset' && (
+        <label>
+          6-digit reset code
+          <div className="input-wrap">
+            <ShieldCheck size={17}/>
+            <input value={resetCode} onChange={e => setResetCode(e.target.value)} placeholder="Enter 6-digit code" maxLength={6} required/>
+          </div>
+        </label>
+      )}
+
+      {mode !== 'forgot' && (
+        <div className="password-field-group">
+          <label>
+            {mode === 'reset' ? 'New password' : 'Password'}
+            <div className="input-wrap">
+              <LockKeyhole size={17}/>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder={mode === 'register' || mode === 'reset' ? 'At least 8 characters' : 'Enter your password'}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                required
+              />
+              <button type="button" className="show-password" onClick={() => setShowPassword(v => !v)}>{showPassword ? 'Hide' : 'Show'}</button>
+            </div>
+          </label>
+          {mode === 'login' && (
+            <div className="forgot-password-row">
+              <button type="button" className="text-link-btn" onClick={() => switchMode('forgot')}>
+                Forgot password?
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(mode === 'register' || mode === 'reset') && (
+        <div className="hint"><ShieldCheck size={14}/> Use at least 8 characters for your password.</div>
+      )}
+
       {error && <div className="alert error" role="alert">{error}</div>}
       {success && <div className="alert success">{success}</div>}
-      <button className="primary-btn submit-btn" disabled={busy}>{busy ? <span className="spinner"/> : mode === 'login' ? 'Sign in securely' : 'Create customer account'}<ChevronRight size={17}/></button>
+
+      <button className="primary-btn submit-btn" disabled={busy}>
+        {busy ? <span className="spinner"/> : mode === 'login' ? 'Sign in securely' : mode === 'register' ? 'Create customer account' : mode === 'forgot' ? 'Send reset code' : 'Reset password'}
+        <ChevronRight size={17}/>
+      </button>
     </form>
+
+    {(mode === 'login' || mode === 'register') && (
+      <>
+        <div className="auth-divider"><span>or</span></div>
+        <button
+          type="button"
+          className="google-btn"
+          disabled={busy}
+          onClick={() => {
+            window.location.href = getGoogleAuthUrl()
+          }}
+        >
+          <GoogleIcon />
+          <span>Continue with Google</span>
+        </button>
+      </>
+    )}
+
+    {(mode === 'forgot' || mode === 'reset') && (
+      <div className="auth-subactions">
+        {mode === 'reset' && (
+          <button type="button" className="text-link-btn" onClick={() => switchMode('forgot')}>
+            Request another code
+          </button>
+        )}
+        <button type="button" className="text-link-btn" onClick={() => switchMode('login')}>
+          Back to sign in
+        </button>
+      </div>
+    )}
+
     <div className="form-note"><ShieldCheck size={16}/><span>Your information is sent securely to the bank authentication service.</span></div>
     <p className="role-note">New registrations are created as <strong>Customer</strong> accounts. Staff and Admin access is assigned by an authorized administrator.</p>
   </AuthLayout>
+}
+
+function GoogleAuthCallback({ onAuthenticated }) {
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    let active = true
+    async function completeGoogleLogin() {
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+      const token = hashParams.get('token')
+
+      if (!token) {
+        navigate('/?authError=' + encodeURIComponent('Google Sign-In did not return a session token.'), { replace: true })
+        return
+      }
+
+      try {
+        localStorage.setItem('banking_token', token)
+        const result = await getProfile()
+        if (!active) return
+        if (!result.user) {
+          throw new Error('Unable to load account profile.')
+        }
+        localStorage.setItem('banking_user', JSON.stringify(result.user))
+        onAuthenticated(result.user)
+        navigate('/dashboard', { replace: true })
+      } catch (err) {
+        localStorage.removeItem('banking_token')
+        localStorage.removeItem('banking_user')
+        if (active) {
+          navigate('/?authError=' + encodeURIComponent(err.message || 'Google Sign-In failed.'), { replace: true })
+        }
+      }
+    }
+    completeGoogleLogin()
+    return () => { active = false }
+  }, [navigate, onAuthenticated])
+
+  return (
+    <AuthLayout>
+      <div className="form-heading">
+        <span className="form-kicker">GOOGLE SIGN-IN</span>
+        <h2>Completing sign-in…</h2>
+        <p>Please wait while we verify your Google account with Northstar Banking.</p>
+      </div>
+    </AuthLayout>
+  )
 }
 
 function Dashboard({ user, onUserUpdate, onLogout }) {
@@ -409,6 +638,7 @@ export default function App() {
   }
   return <Routes>
     <Route path="/" element={user ? <Navigate to="/dashboard" replace/> : <AuthPage onAuthenticated={setUser}/>}/>
+    <Route path="/auth/google-success" element={<GoogleAuthCallback onAuthenticated={setUser}/>}/>
     <Route path="/dashboard/*" element={user ? <Dashboard user={user} onUserUpdate={setUser} onLogout={logout}/> : <Navigate to="/" replace/>}/>
     <Route path="*" element={<Navigate to={user ? '/dashboard' : '/'} replace/>}/>
   </Routes>
