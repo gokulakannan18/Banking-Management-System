@@ -315,7 +315,7 @@ export default function AdminManagement({ currentUser, forcedTab, onTabChange })
               >
                 <option value="">All Actions</option>
                 {[
-                  'USER_CREATED', 'ROLE_UPDATED', 'STATUS_UPDATED', 'PASSWORD_CHANGED',
+                  'ADMIN_SEEDED', 'USER_CREATED', 'ROLE_UPDATED', 'STATUS_UPDATED', 'PASSWORD_CHANGED',
                   'PROFILE_UPDATED', 'KYC_UPDATED', 'ACCOUNT_CREATED', 'ACCOUNT_STATUS_UPDATED',
                   'LIMITS_UPDATED', 'TRANSACTION_CREATED', 'BENEFICIARY_ADDED', 'BENEFICIARY_UPDATED',
                   'BENEFICIARY_DELETED', 'LOAN_APPLIED', 'LOAN_REVIEWED', 'LOAN_REPAID',

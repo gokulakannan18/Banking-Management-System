@@ -147,8 +147,10 @@ export default function CustomerManagement({ user, forcedTab, onTabChange, onUse
       setTxSummary(txData.summary || null)
 
       const firstActive = loadedAccounts.find(a => a.status === 'active')
-      if (firstActive && !txForm.accountId) {
+      if (firstActive && !loadedAccounts.some(a => a._id === txForm.accountId && a.status === 'active')) {
         setTxForm(prev => ({ ...prev, accountId: firstActive._id }))
+      } else if (!firstActive && txForm.accountId) {
+        setTxForm(prev => ({ ...prev, accountId: '' }))
       }
     } catch (err) {
       setError(err.message || 'Unable to load customer information.')
@@ -259,7 +261,7 @@ export default function CustomerManagement({ user, forcedTab, onTabChange, onUse
       setMessage(res.message || 'Beneficiary added.')
       setBenForm({ nickname: '', accountNumber: '', bankName: 'Northstar Bank', isFavorite: false })
       setBenLookup(null)
-      const benData = await getBeneficiaries({ search: benSearch })
+      const benData = await getBeneficiaries()
       setBeneficiaries(benData.beneficiaries || [])
     } catch (err) {
       setError(err.message || 'Unable to add beneficiary.')
@@ -272,7 +274,7 @@ export default function CustomerManagement({ user, forcedTab, onTabChange, onUse
     setError('')
     try {
       await updateBeneficiary(ben._id, { isFavorite: !ben.isFavorite })
-      const benData = await getBeneficiaries({ search: benSearch })
+      const benData = await getBeneficiaries()
       setBeneficiaries(benData.beneficiaries || [])
     } catch (err) {
       setError(err.message || 'Unable to update beneficiary.')
@@ -287,7 +289,7 @@ export default function CustomerManagement({ user, forcedTab, onTabChange, onUse
       setMessage(res.message || 'Beneficiary updated.')
       setEditingBenId(null)
       setEditingNickname('')
-      const benData = await getBeneficiaries({ search: benSearch })
+      const benData = await getBeneficiaries()
       setBeneficiaries(benData.beneficiaries || [])
     } catch (err) {
       setError(err.message || 'Unable to update nickname.')
@@ -303,7 +305,7 @@ export default function CustomerManagement({ user, forcedTab, onTabChange, onUse
     try {
       const res = await deleteBeneficiary(benId)
       setMessage(res.message || 'Beneficiary removed.')
-      const benData = await getBeneficiaries({ search: benSearch })
+      const benData = await getBeneficiaries()
       setBeneficiaries(benData.beneficiaries || [])
     } catch (err) {
       setError(err.message || 'Unable to delete beneficiary.')

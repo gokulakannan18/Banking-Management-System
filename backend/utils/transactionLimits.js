@@ -31,7 +31,7 @@ async function checkDailyLimits(account, amount, txType) {
     }
 
     const dailyLimit = account.dailyTransactionLimit ?? 10000;
-    if (dailyLimit > 0 && totalDebitToday + amount > dailyLimit) {
+    if (totalDebitToday + amount > dailyLimit) {
         const remaining = Math.max(0, Math.round((dailyLimit - totalDebitToday) * 100) / 100);
         return {
             allowed: false,
@@ -41,7 +41,7 @@ async function checkDailyLimits(account, amount, txType) {
 
     if (txType === "transfer") {
         const transferLimit = account.dailyTransferLimit ?? 5000;
-        if (transferLimit > 0 && transferDebitToday + amount > transferLimit) {
+        if (transferDebitToday + amount > transferLimit) {
             const remaining = Math.max(0, Math.round((transferLimit - transferDebitToday) * 100) / 100);
             return {
                 allowed: false,

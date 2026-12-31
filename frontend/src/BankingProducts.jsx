@@ -84,7 +84,13 @@ export function LoansPanel({ role, accounts = [], onDataChanged }) {
   }, [statusFilter])
 
   useEffect(() => {
-    if (!loanForm.linkedAccountId && activeAccounts.length > 0) {
+    if (activeAccounts.length === 0) {
+      if (loanForm.linkedAccountId) {
+        setLoanForm(prev => ({ ...prev, linkedAccountId: '' }))
+      }
+      return
+    }
+    if (!activeAccounts.some(a => a._id === loanForm.linkedAccountId)) {
       setLoanForm(prev => ({ ...prev, linkedAccountId: activeAccounts[0]._id }))
     }
   }, [accounts])
@@ -403,7 +409,13 @@ export function FixedDepositsPanel({ role, accounts = [], onDataChanged }) {
   }, [statusFilter])
 
   useEffect(() => {
-    if (!fdForm.sourceAccountId && activeAccounts.length > 0) {
+    if (activeAccounts.length === 0) {
+      if (fdForm.sourceAccountId) {
+        setFdForm(prev => ({ ...prev, sourceAccountId: '' }))
+      }
+      return
+    }
+    if (!activeAccounts.some(a => a._id === fdForm.sourceAccountId)) {
       setFdForm(prev => ({ ...prev, sourceAccountId: activeAccounts[0]._id }))
     }
   }, [accounts])

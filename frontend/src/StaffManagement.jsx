@@ -88,7 +88,7 @@ export default function StaffManagement({ role = 'bank_staff', forcedTab, onTabC
     try {
       const [custRes, accRes, txRes] = await Promise.all([
         getAllCustomers({ search: search.trim(), kycStatus: kycFilter }),
-        getMyAccounts({ status: accountStatusFilter }),
+        getMyAccounts(),
         getTransactions(nextTxFilters)
       ])
       setCustomers(custRes.customers || [])
@@ -105,7 +105,11 @@ export default function StaffManagement({ role = 'bank_staff', forcedTab, onTabC
 
   useEffect(() => {
     loadAll()
-  }, [kycFilter, accountStatusFilter])
+  }, [kycFilter])
+
+  const displayedAccounts = accountStatusFilter
+    ? accounts.filter(acc => acc.status === accountStatusFilter)
+    : accounts
 
   async function handleInspectCustomer(customerId) {
     setError('')
@@ -301,7 +305,7 @@ export default function StaffManagement({ role = 'bank_staff', forcedTab, onTabC
           className={activeTab === 'accounts' ? 'active' : ''}
           onClick={() => selectTab('accounts')}
         >
-          <CreditCard size={17} /> Bank Accounts ({accounts.length})
+          <CreditCard size={17} /> Bank Accounts ({displayedAccounts.length})
         </button>
         <button
           type="button"
@@ -595,11 +599,11 @@ export default function StaffManagement({ role = 'bank_staff', forcedTab, onTabC
                 </tr>
               </thead>
               <tbody>
-                {accounts.length === 0 ? (
+                {displayedAccounts.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="empty-cell">No bank accounts found.</td>
                   </tr>
-                ) : accounts.map(account => (
+                ) : displayedAccounts.map(account => (
                   <tr key={account._id}>
                     <td>
                       <strong>{account.accountNumber}</strong>
