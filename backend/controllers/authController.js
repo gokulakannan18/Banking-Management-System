@@ -17,8 +17,48 @@ function getFrontendUrl() {
     return (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
 }
 
-function redirectWithAuthError(res, message) {
-    const target = `${getFrontendUrl()}/?authError=${encodeURIComponent(message)}`;
+function isLocalHost(host) {
+    const value = String(host || "").toLowerCase();
+    return value.startsWith("localhost") || value.startsWith("127.0.0.1");
+}
+
+function resolveFrontendOrigin(candidate) {
+    const configured = getFrontendUrl();
+    if (!candidate) {
+        return configured;
+    }
+
+    const normalized = String(candidate).trim().replace(/\/$/, "");
+    if (normalized === configured) {
+        return normalized;
+    }
+
+    if (
+        /^https:\/\/[a-z0-9-]+\.(vercel\.app|netlify\.app|onrender\.com)$/i.test(normalized) ||
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)
+    ) {
+        return normalized;
+    }
+
+    return configured;
+}
+
+function resolveGoogleCallbackUrl(req) {
+    const configured = process.env.GOOGLE_CALLBACK_URL;
+    const host = req.get("host");
+
+    if (host && !isLocalHost(host) && (!configured || isLocalHost(configured.replace(/^https?:\/\//i, "")))) {
+        const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+        const proto = forwardedProto || req.protocol || "https";
+        return `${proto === "http" ? "https" : proto}://${host}/api/auth/google/callback`;
+    }
+
+    return configured;
+}
+
+function redirectWithAuthError(res, message, frontendUrl) {
+    const targetBase = resolveFrontendOrigin(frontendUrl);
+    const target = `${targetBase}/?authError=${encodeURIComponent(message)}`;
     return res.redirect(target);
 }
 
@@ -309,14 +349,15 @@ exports.resetPassword = async (req, res) => {
 
 exports.googleAuthRedirect = (req, res) => {
     const clientId = process.env.GOOGLE_CLIENT_ID;
-    const callbackUrl = process.env.GOOGLE_CALLBACK_URL;
+    const callbackUrl = resolveGoogleCallbackUrl(req);
+    const frontendUrl = resolveFrontendOrigin(req.query.frontendUrl);
 
     if (!clientId || !process.env.GOOGLE_CLIENT_SECRET || !callbackUrl) {
-        return redirectWithAuthError(res, "Google Sign-In is not configured on the server");
+        return redirectWithAuthError(res, "Google Sign-In is not configured on the server", frontendUrl);
     }
 
     const state = jwt.sign(
-        { purpose: "google_oauth", nonce: crypto.randomBytes(8).toString("hex") },
+        { purpose: "google_oauth", nonce: crypto.randomBytes(8).toString("hex"), frontendUrl },
         process.env.JWT_SECRET,
         { expiresIn: "10m" }
     );
@@ -356,6 +397,9 @@ exports.googleAuthCallback = async (req, res) => {
             return redirectWithAuthError(res, "Invalid Google Sign-In state");
         }
 
+        const frontendUrl = resolveFrontendOrigin(decodedState.frontendUrl);
+        const callbackUrl = resolveGoogleCallbackUrl(req);
+
         const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
             method: "POST",
             headers: {
@@ -365,14 +409,14 @@ exports.googleAuthCallback = async (req, res) => {
                 code: String(code),
                 client_id: process.env.GOOGLE_CLIENT_ID,
                 client_secret: process.env.GOOGLE_CLIENT_SECRET,
-                redirect_uri: process.env.GOOGLE_CALLBACK_URL,
+                redirect_uri: callbackUrl,
                 grant_type: "authorization_code"
             }).toString()
         });
 
         const tokenData = await tokenResponse.json().catch(() => ({}));
         if (!tokenResponse.ok || !tokenData.access_token) {
-            return redirectWithAuthError(res, "Unable to exchange Google authorization code");
+            return redirectWithAuthError(res, "Unable to exchange Google authorization code", frontendUrl);
         }
 
         const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
@@ -383,7 +427,7 @@ exports.googleAuthCallback = async (req, res) => {
 
         const profile = await profileResponse.json().catch(() => ({}));
         if (!profileResponse.ok || !profile.email || profile.email_verified === false) {
-            return redirectWithAuthError(res, "Google account email is missing or unverified");
+            return redirectWithAuthError(res, "Google account email is missing or unverified", frontendUrl);
         }
 
         const normalizedEmail = String(profile.email).toLowerCase().trim();
@@ -393,7 +437,7 @@ exports.googleAuthCallback = async (req, res) => {
 
         if (user) {
             if (user.isActive === false) {
-                return redirectWithAuthError(res, "Account is deactivated. Please contact an administrator");
+                return redirectWithAuthError(res, "Account is deactivated. Please contact an administrator", frontendUrl);
             }
 
             if (!user.googleId) {
@@ -420,7 +464,7 @@ exports.googleAuthCallback = async (req, res) => {
         });
 
         const appToken = generateToken(user._id);
-        return res.redirect(`${getFrontendUrl()}/auth/google-success#token=${encodeURIComponent(appToken)}`);
+        return res.redirect(`${frontendUrl}/auth/google-success#token=${encodeURIComponent(appToken)}`);
     } catch (err) {
         return redirectWithAuthError(res, "Google Sign-In failed. Please try again.");
     }

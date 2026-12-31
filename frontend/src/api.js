@@ -78,7 +78,9 @@ export async function resetPasswordRequest(email, code, newPassword) {
 }
 
 export function getGoogleAuthUrl() {
-  return `${API_BASE}/api/auth/google`
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const query = origin ? `?frontendUrl=${encodeURIComponent(origin)}` : ''
+  return `${API_BASE}/api/auth/google${query}`
 }
 
 export async function getRoleDashboard(role) {
