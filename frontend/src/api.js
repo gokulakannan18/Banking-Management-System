@@ -1,7 +1,11 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '')
 
+function getToken() {
+  return localStorage.getItem('banking_token')
+}
+
 export async function apiRequest(path, options = {}) {
-  const token = localStorage.getItem('banking_token')
+  const token = getToken()
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -18,8 +22,8 @@ export async function apiRequest(path, options = {}) {
   return data
 }
 
-async function downloadFileRequest(path, fallbackFilename) {
-  const token = localStorage.getItem('banking_token')
+async function downloadFile(path, fallbackFilename) {
+  const token = getToken()
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -38,39 +42,51 @@ async function downloadFileRequest(path, fallbackFilename) {
   return { blob, filename }
 }
 
-export async function loginRequest(email, password) {
+export function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/* ==================== AUTH ==================== */
+export function loginRequest(email, password) {
   return apiRequest('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password })
   })
 }
 
-export async function registerRequest(name, email, password) {
+export function registerRequest(name, email, password) {
   return apiRequest('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify({ name, email, password })
   })
 }
 
-export async function getProfile() {
+export function getProfile() {
   return apiRequest('/api/auth/profile')
 }
 
-export async function changePasswordRequest(currentPassword, newPassword) {
+export function changePasswordRequest(currentPassword, newPassword) {
   return apiRequest('/api/auth/change-password', {
     method: 'PATCH',
     body: JSON.stringify({ currentPassword, newPassword })
   })
 }
 
-export async function forgotPasswordRequest(email) {
+export function forgotPasswordRequest(email) {
   return apiRequest('/api/auth/forgot-password', {
     method: 'POST',
     body: JSON.stringify({ email })
   })
 }
 
-export async function resetPasswordRequest(email, code, newPassword) {
+export function resetPasswordRequest(email, code, newPassword) {
   return apiRequest('/api/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify({ email, code, newPassword })
@@ -92,18 +108,19 @@ export async function getRoleDashboard(role) {
   return apiRequest(paths[role])
 }
 
-export async function getCustomerProfile() {
+/* ==================== CUSTOMERS ==================== */
+export function getCustomerProfile() {
   return apiRequest('/api/customers/me')
 }
 
-export async function updateCustomerProfile(profileData) {
+export function updateCustomerProfile(profileData) {
   return apiRequest('/api/customers/me', {
     method: 'PUT',
     body: JSON.stringify(profileData)
   })
 }
 
-export async function getAllCustomers(params = {}) {
+export function getAllCustomers(params = {}) {
   const query = new URLSearchParams()
   if (params.search) query.set('search', params.search)
   if (params.kycStatus) query.set('kycStatus', params.kycStatus)
@@ -111,18 +128,19 @@ export async function getAllCustomers(params = {}) {
   return apiRequest(`/api/customers${suffix}`)
 }
 
-export async function getCustomerDetails(customerId) {
+export function getCustomerDetails(customerId) {
   return apiRequest(`/api/customers/${customerId}`)
 }
 
-export async function updateCustomerKyc(customerId, kycStatus, kycNotes = '') {
+export function updateCustomerKyc(customerId, kycStatus, kycNotes = '') {
   return apiRequest(`/api/customers/${customerId}/kyc`, {
     method: 'PATCH',
     body: JSON.stringify({ kycStatus, kycNotes })
   })
 }
 
-export async function getMyAccounts(params = {}) {
+/* ==================== ACCOUNTS ==================== */
+export function getMyAccounts(params = {}) {
   const query = new URLSearchParams()
   if (params.status) query.set('status', params.status)
   if (params.accountType) query.set('accountType', params.accountType)
@@ -131,46 +149,41 @@ export async function getMyAccounts(params = {}) {
   return apiRequest(`/api/accounts${suffix}`)
 }
 
-export async function getAccountDetails(accountId) {
+export function getAccountDetails(accountId) {
   return apiRequest(`/api/accounts/${accountId}`)
 }
 
-export async function getAccountBalance(accountId) {
+export function getAccountBalance(accountId) {
   return apiRequest(`/api/accounts/${accountId}/balance`)
 }
 
-export async function getAccountTransactions(accountId, params = {}) {
-  const query = buildTransactionSearchParams(params)
-  const suffix = query.toString() ? `?${query.toString()}` : ''
-  return apiRequest(`/api/accounts/${accountId}/transactions${suffix}`)
-}
-
-export async function lookupAccountNumber(accountNumber) {
+export function lookupAccountNumber(accountNumber) {
   const query = new URLSearchParams({ accountNumber: String(accountNumber || '').trim() })
   return apiRequest(`/api/accounts/lookup?${query.toString()}`)
 }
 
-export async function createBankAccount(accountData) {
+export function createBankAccount(accountData) {
   return apiRequest('/api/accounts', {
     method: 'POST',
     body: JSON.stringify(accountData)
   })
 }
 
-export async function updateAccountStatus(accountId, status) {
+export function updateAccountStatus(accountId, status) {
   return apiRequest(`/api/accounts/${accountId}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status })
   })
 }
 
-export async function updateAccountLimits(accountId, limits) {
+export function updateAccountLimits(accountId, limits) {
   return apiRequest(`/api/accounts/${accountId}/limits`, {
     method: 'PATCH',
     body: JSON.stringify(limits)
   })
 }
 
+/* ==================== TRANSACTIONS ==================== */
 function buildTransactionSearchParams(params = {}) {
   const query = new URLSearchParams()
   if (params.accountId) query.set('accountId', params.accountId)
@@ -187,17 +200,35 @@ function buildTransactionSearchParams(params = {}) {
   return query
 }
 
-export async function getTransactions(params = {}) {
+export function getAccountTransactions(accountId, params = {}) {
+  const query = buildTransactionSearchParams(params)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return apiRequest(`/api/accounts/${accountId}/transactions${suffix}`)
+}
+
+export function getTransactions(params = {}) {
   const query = buildTransactionSearchParams(params)
   const suffix = query.toString() ? `?${query.toString()}` : ''
   return apiRequest(`/api/transactions${suffix}`)
 }
 
-export async function getTransactionReceipt(transactionId) {
+export function monitorTransactions(params = {}) {
+  const query = new URLSearchParams()
+  if (params.minAmount !== undefined && params.minAmount !== '') query.set('minAmount', String(params.minAmount))
+  if (params.hours !== undefined && params.hours !== '') query.set('hours', String(params.hours))
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return apiRequest(`/api/transactions/monitor${suffix}`)
+}
+
+export function getTransactionReceipt(transactionId) {
   return apiRequest(`/api/transactions/${transactionId}/receipt`)
 }
 
-export async function getStatementPreview(params = {}) {
+export function downloadTransactionReceiptTxt(transactionId, refId = 'receipt') {
+  return downloadFile(`/api/transactions/${transactionId}/receipt?format=txt`, `receipt-${refId}.txt`)
+}
+
+export function getStatementPreview(params = {}) {
   const { accountId, ...rest } = params
   const query = buildTransactionSearchParams(rest)
   query.set('format', 'json')
@@ -207,26 +238,39 @@ export async function getStatementPreview(params = {}) {
   return apiRequest(path)
 }
 
-export async function downloadStatementCsv(params = {}) {
+export function downloadStatementFile(params = {}, format = 'csv') {
   const { accountId, ...rest } = params
   const query = buildTransactionSearchParams(rest)
-  query.set('format', 'csv')
+  query.set('format', format)
   const path = accountId
     ? `/api/accounts/${accountId}/statement?${query.toString()}`
     : `/api/transactions/statement?${query.toString()}`
-
-  return downloadFileRequest(path, `statement-${new Date().toISOString().slice(0, 10)}.csv`)
+  return downloadFile(path, `statement-${new Date().toISOString().slice(0, 10)}.${format}`)
 }
 
-export async function getMonitoredTransactions(params = {}) {
-  const query = new URLSearchParams()
-  if (params.minAmount !== undefined && params.minAmount !== '') query.set('minAmount', String(params.minAmount))
-  if (params.hours !== undefined && params.hours !== '') query.set('hours', String(params.hours))
-  const suffix = query.toString() ? `?${query.toString()}` : ''
-  return apiRequest(`/api/transactions/monitor${suffix}`)
+export function depositToAccount(payload) {
+  return apiRequest('/api/transactions/deposit', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
 }
 
-export async function getBeneficiaries(params = {}) {
+export function withdrawFromAccount(payload) {
+  return apiRequest('/api/transactions/withdraw', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+}
+
+export function transferFunds(payload) {
+  return apiRequest('/api/transactions/transfer', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+}
+
+/* ==================== BENEFICIARIES ==================== */
+export function getBeneficiaries(params = {}) {
   const query = new URLSearchParams()
   if (params.search) query.set('search', params.search)
   if (params.favorite) query.set('favorite', 'true')
@@ -235,70 +279,55 @@ export async function getBeneficiaries(params = {}) {
   return apiRequest(`/api/beneficiaries${suffix}`)
 }
 
-export async function createBeneficiary(payload) {
+export function createBeneficiary(payload) {
   return apiRequest('/api/beneficiaries', {
     method: 'POST',
     body: JSON.stringify(payload)
   })
 }
 
-export async function updateBeneficiary(id, payload) {
+export function updateBeneficiary(id, payload) {
   return apiRequest(`/api/beneficiaries/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(payload)
   })
 }
 
-export async function deleteBeneficiary(id) {
+export function deleteBeneficiary(id) {
   return apiRequest(`/api/beneficiaries/${id}`, {
     method: 'DELETE'
   })
 }
 
-export async function depositToAccount(payload) {
-  return apiRequest('/api/transactions/deposit', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  })
-}
-
-export async function withdrawFromAccount(payload) {
-  return apiRequest('/api/transactions/withdraw', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  })
-}
-
-export async function transferFunds(payload) {
-  return apiRequest('/api/transactions/transfer', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  })
-}
-
-export async function getNotifications(params = {}) {
+/* ==================== NOTIFICATIONS ==================== */
+export function getNotifications(params = {}) {
   const query = new URLSearchParams()
   if (params.unreadOnly) query.set('unreadOnly', 'true')
   const suffix = query.toString() ? `?${query.toString()}` : ''
   return apiRequest(`/api/notifications${suffix}`)
 }
 
-export async function markNotificationRead(id) {
-  return apiRequest(`/api/notifications/${id}/read`, { method: 'PATCH' })
+export function markNotificationRead(id) {
+  return apiRequest(`/api/notifications/${id}/read`, {
+    method: 'PATCH'
+  })
 }
 
-export async function markAllNotificationsRead() {
-  return apiRequest('/api/notifications/read-all', { method: 'PATCH' })
+export function markAllNotificationsRead() {
+  return apiRequest('/api/notifications/read-all', {
+    method: 'PATCH'
+  })
 }
 
-export async function applyForLoan(payload) {
+/* ==================== LOANS ==================== */
+export function applyForLoan(payload) {
   return apiRequest('/api/loans', {
     method: 'POST',
     body: JSON.stringify(payload)
   })
 }
 
-export async function getLoans(params = {}) {
+export function getLoans(params = {}) {
   const query = new URLSearchParams()
   if (params.status) query.set('status', params.status)
   if (params.loanType) query.set('loanType', params.loanType)
@@ -307,28 +336,34 @@ export async function getLoans(params = {}) {
   return apiRequest(`/api/loans${suffix}`)
 }
 
-export async function reviewLoan(loanId, decision, reviewNotes = '') {
-  return apiRequest(`/api/loans/${loanId}/review`, {
+export function getLoanDetails(id) {
+  return apiRequest(`/api/loans/${id}`)
+}
+
+export function reviewLoan(id, decision, reviewNotes = '') {
+  return apiRequest(`/api/loans/${id}/review`, {
     method: 'PATCH',
     body: JSON.stringify({ decision, reviewNotes })
   })
 }
 
-export async function repayLoan(loanId, amount) {
-  return apiRequest(`/api/loans/${loanId}/repay`, {
+export function repayLoan(id, amount) {
+  const body = amount !== undefined && amount !== '' ? { amount: Number(amount) } : {}
+  return apiRequest(`/api/loans/${id}/repay`, {
     method: 'POST',
-    body: JSON.stringify(amount !== undefined && amount !== '' ? { amount: Number(amount) } : {})
+    body: JSON.stringify(body)
   })
 }
 
-export async function createFixedDeposit(payload) {
+/* ==================== FIXED DEPOSITS ==================== */
+export function createFixedDeposit(payload) {
   return apiRequest('/api/fixed-deposits', {
     method: 'POST',
     body: JSON.stringify(payload)
   })
 }
 
-export async function getFixedDeposits(params = {}) {
+export function getFixedDeposits(params = {}) {
   const query = new URLSearchParams()
   if (params.status) query.set('status', params.status)
   if (params.customerId) query.set('customerId', params.customerId)
@@ -336,11 +371,14 @@ export async function getFixedDeposits(params = {}) {
   return apiRequest(`/api/fixed-deposits${suffix}`)
 }
 
-export async function closeFixedDeposit(fdId) {
-  return apiRequest(`/api/fixed-deposits/${fdId}/close`, { method: 'POST' })
+export function closeFixedDeposit(id) {
+  return apiRequest(`/api/fixed-deposits/${id}/close`, {
+    method: 'POST'
+  })
 }
 
-export async function getTransactionReport(params = {}) {
+/* ==================== REPORTS ==================== */
+export function getTransactionReport(params = {}) {
   const query = new URLSearchParams()
   if (params.startDate) query.set('startDate', params.startDate)
   if (params.endDate) query.set('endDate', params.endDate)
@@ -349,27 +387,31 @@ export async function getTransactionReport(params = {}) {
   return apiRequest(`/api/reports/transactions${suffix}`)
 }
 
-export async function getAccountActivityReport() {
+export function getAccountActivityReport() {
   return apiRequest('/api/reports/accounts')
 }
 
-export async function getLoanReport() {
+export function getLoanReport() {
   return apiRequest('/api/reports/loans')
 }
 
-export async function downloadReportCsv(reportType = 'transactions') {
-  const query = new URLSearchParams({ reportType })
-  return downloadFileRequest(`/api/reports/export?${query.toString()}`, `${reportType}-report.csv`)
+export function downloadReportCsv(reportType = 'transactions') {
+  return downloadFile(`/api/reports/export?reportType=${encodeURIComponent(reportType)}`, `${reportType}-report.csv`)
 }
 
-export async function createAdminUser(userData) {
+/* ==================== ADMIN ==================== */
+export function getAdminDashboardSummary() {
+  return apiRequest('/api/admin/dashboard-summary')
+}
+
+export function createAdminUser(userData) {
   return apiRequest('/api/admin/users', {
     method: 'POST',
     body: JSON.stringify(userData)
   })
 }
 
-export async function getAdminUsers(params = {}) {
+export function getAdminUsers(params = {}) {
   const query = new URLSearchParams()
   if (params.role) query.set('role', params.role)
   if (params.isActive !== undefined && params.isActive !== '') query.set('isActive', String(params.isActive))
@@ -377,21 +419,21 @@ export async function getAdminUsers(params = {}) {
   return apiRequest(`/api/admin/users${suffix}`)
 }
 
-export async function updateAdminUserRole(userId, role) {
+export function updateAdminUserRole(userId, role) {
   return apiRequest(`/api/admin/users/${userId}/role`, {
     method: 'PATCH',
     body: JSON.stringify({ role })
   })
 }
 
-export async function updateAdminUserStatus(userId, isActive) {
+export function updateAdminUserStatus(userId, isActive) {
   return apiRequest(`/api/admin/users/${userId}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ isActive })
   })
 }
 
-export async function getAdminAuditLogs(params = {}) {
+export function getAdminAuditLogs(params = {}) {
   const query = new URLSearchParams()
   if (params.action) query.set('action', params.action)
   if (params.startDate) query.set('startDate', params.startDate)
@@ -399,8 +441,4 @@ export async function getAdminAuditLogs(params = {}) {
   if (params.limit) query.set('limit', String(params.limit))
   const suffix = query.toString() ? `?${query.toString()}` : ''
   return apiRequest(`/api/admin/audit-logs${suffix}`)
-}
-
-export async function getAdminDashboardSummary() {
-  return apiRequest('/api/admin/dashboard-summary')
 }
