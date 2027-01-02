@@ -15,11 +15,48 @@ function getTransporter() {
     if (!cachedTransporter) {
         cachedTransporter = nodemailer.createTransport({
             service: "gmail",
-            auth: { user, pass }
+            auth: { user, pass },
+            connectionTimeout: 4000,
+            greetingTimeout: 4000,
+            socketTimeout: 6000
         });
     }
 
     return cachedTransporter;
+}
+
+async function sendViaResend(toEmail, subject, text) {
+    const apiKey = process.env.RESEND_API_KEY;
+    const fromEmail = process.env.RESEND_FROM || "onboarding@resend.dev";
+    const senderName = process.env.EMAIL_FROM_NAME || "SecureBank";
+
+    if (!apiKey) {
+        return null;
+    }
+
+    try {
+        const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                from: `${senderName} <${fromEmail}>`,
+                to: [toEmail],
+                subject,
+                text
+            })
+        });
+
+        if (!response.ok) {
+            return { emailSent: false, emailStatus: "failed" };
+        }
+
+        return { emailSent: true, emailStatus: "sent" };
+    } catch (error) {
+        return { emailSent: false, emailStatus: "failed" };
+    }
 }
 
 async function sendViaBrevo(toEmail, subject, text) {
@@ -57,9 +94,40 @@ async function sendViaBrevo(toEmail, subject, text) {
     }
 }
 
+async function sendViaSmtp(toEmail, subject, text) {
+    const transporter = getTransporter();
+    if (!transporter) {
+        return { emailSent: false, emailStatus: "skipped_no_email_config" };
+    }
+
+    try {
+        await transporter.sendMail({
+            from: `${process.env.EMAIL_FROM_NAME || "Northstar Banking"} <${process.env.EMAIL_FROM || process.env.EMAIL_USER}>`,
+            to: toEmail,
+            subject,
+            text
+        });
+
+        return { emailSent: true, emailStatus: "sent" };
+    } catch (error) {
+        return { emailSent: false, emailStatus: "failed" };
+    }
+}
+
 async function trySendEmail(toEmail, subject, text) {
     if (!toEmail) {
         return { emailSent: false, emailStatus: "skipped_no_email_config" };
+    }
+
+    if (process.env.RESEND_API_KEY) {
+        const resendResult = await sendViaResend(toEmail, subject, text);
+        if (resendResult?.emailSent) {
+            return resendResult;
+        }
+        if (getTransporter()) {
+            return await sendViaSmtp(toEmail, subject, text);
+        }
+        return resendResult || { emailSent: false, emailStatus: "skipped_no_email_config" };
     }
 
     if (process.env.BREVO_API_KEY) {
@@ -70,23 +138,7 @@ async function trySendEmail(toEmail, subject, text) {
         return { emailSent: false, emailStatus: "skipped_no_email_config" };
     }
 
-    const transporter = getTransporter();
-    if (!transporter) {
-        return { emailSent: false, emailStatus: "skipped_no_email_config" };
-    }
-
-    try {
-        await transporter.sendMail({
-            from: `Northstar Banking <${process.env.EMAIL_FROM || process.env.EMAIL_USER}>`,
-            to: toEmail,
-            subject,
-            text
-        });
-
-        return { emailSent: true, emailStatus: "sent" };
-    } catch (error) {
-        return { emailSent: false, emailStatus: "failed" };
-    }
+    return await sendViaSmtp(toEmail, subject, text);
 }
 
 async function notifyUser({ userId, email, title, message, type = "transaction", metadata = {} }) {
